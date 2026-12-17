@@ -91,7 +91,7 @@ docker compose exec frontend npm test
 docker compose exec frontend npm run build
 ```
 
-GitHub Actions runs the same checks on every pull request.
+GitHub Actions runs the same checks on every `phase-*` branch and pull request.
 
 ## Updating dependencies
 

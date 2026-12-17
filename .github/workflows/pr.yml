@@ -1,9 +1,9 @@
-name: Pull request checks
+name: Checks
 
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, "phase-*"]
 
 permissions:
   contents: read
