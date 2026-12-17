@@ -2,7 +2,7 @@
 
 A concurrency-safe slot booking platform. Customers find a venue resource, hold a time slot while they pay, and manage their bookings. Venue owners manage their own venues and resources.
 
-> **Status:** planning is complete and implementation has not started. Everything below describes the intended design. This README will be updated as each phase is built and tested.
+> **Status:** the project foundation is in place. Booking features have not been built yet, and the design below describes the intended product.
 
 ## Design goals
 
@@ -29,7 +29,7 @@ The application is a modular monolith: one backend codebase, with the API and th
 
 ## Roadmap
 
-- [ ] Project foundation
+- [x] Project foundation
 - [ ] Accounts and roles
 - [ ] Venues, resources and availability
 - [ ] Booking engine and concurrency tests
@@ -42,4 +42,77 @@ The application is a modular monolith: one backend codebase, with the API and th
 
 ## Local setup
 
-Setup instructions will be added with the project foundation.
+You need Git and Docker with Docker Compose. Python and Node run inside containers, so you do not need to install them.
+
+1. Clone the repository and open its folder.
+2. Copy the example settings. They are local placeholders, not real credentials.
+
+   ```
+   cp .env.example .env
+   ```
+
+3. Start everything. The first run downloads images and can take several minutes.
+
+   ```
+   docker compose up --build -d --wait
+   ```
+
+4. Apply the database migrations.
+
+   ```
+   docker compose exec api alembic upgrade head
+   ```
+
+| Service | Address |
+|---|---|
+| Frontend | http://localhost:5173 |
+| API documentation | http://localhost:8000/docs |
+| API health | http://localhost:8000/api/v1/health |
+| API and database health | http://localhost:8000/api/v1/health/ready |
+| PostgreSQL | localhost:5432 |
+| Redis | localhost:6379 |
+
+The ports accept connections only from your own computer. If one is already in use, change it in `.env`.
+
+`docker compose down` stops everything and keeps the database. Adding `-v` also deletes the database.
+
+## Checks
+
+Run these while the services are up. The integration tests recreate a separate `slotflow_test` database and leave development data alone.
+
+```
+docker compose exec api ruff check .
+docker compose exec api ruff format --check .
+docker compose exec api mypy
+docker compose exec api pytest
+docker compose exec frontend npm run lint
+docker compose exec frontend npm run typecheck
+docker compose exec frontend npm test
+docker compose exec frontend npm run build
+```
+
+GitHub Actions runs the same checks on every pull request.
+
+## Updating dependencies
+
+**Backend:** edit `backend/pyproject.toml`, then regenerate both lockfiles from the `backend` folder with Python 3.13 on Linux and `pip-tools`:
+
+```
+pip-compile --generate-hashes --strip-extras --allow-unsafe -o requirements.lock pyproject.toml
+pip-compile --generate-hashes --strip-extras --allow-unsafe --extra dev -c requirements.lock -o requirements-dev.lock pyproject.toml
+```
+
+**Frontend:** run `npm install <package>` in the `frontend` folder with Node 24.
+
+Afterwards, rebuild with `docker compose up --build -d -V`. The `-V` option refreshes the frontend's installed packages.
+
+## Project layout
+
+| Folder | Contents |
+|---|---|
+| `backend/app/api` | HTTP routes |
+| `backend/app/core` | Settings, logging and error handling |
+| `backend/app/infrastructure` | Database connection |
+| `backend/app/migrations` | Alembic migrations |
+| `backend/tests` | Unit and integration tests |
+| `frontend/src` | React application |
