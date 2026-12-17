@@ -20,8 +20,8 @@ from app.domain.schedules import (
 )
 from app.domain.users import Actor
 from app.domain.venues import Status
-from app.infrastructure.models import OpeningHours, Resource, Slot
-from app.repositories import slot_repository, venue_repository
+from app.infrastructure.models import OpeningHours, Resource, Slot, SlotStatus
+from app.repositories import booking_repository, slot_repository, venue_repository
 from app.services import venue_service
 
 logger = logging.getLogger(__name__)
@@ -99,24 +99,29 @@ def update_slots(db: Session, resource: Resource, now: datetime) -> None:
         if slot.starts_at > now
     }
 
-    withdrawn: set[UUID] = set()
-    kept: set[SlotTime] = set()
-    for slot in slot_repository.list_open_ending_after(db, resource.id, now):
-        time = SlotTime(slot.starts_at, slot.ends_at)
-        # When bookings exist, a slot with an active booking must be kept here as well.
-        if time in wanted or slot.starts_at <= now:
-            kept.add(time)
-        else:
-            withdrawn.add(slot.id)
-    slot_repository.withdraw(db, withdrawn)
+    # Lock first and look for bookings second. A hold needs the same lock, so it is either
+    # finished and visible here, or it waits and then sees the changed slot.
+    slots = slot_repository.lock_occupying_after(db, resource.id, now)
+    already_open = {
+        SlotTime(slot.starts_at, slot.ends_at) for slot in slots if slot.status is SlotStatus.OPEN
+    }
+    unwanted = [slot for slot in slots if SlotTime(slot.starts_at, slot.ends_at) not in wanted]
+    booked = booking_repository.slots_with_active_booking(db, [slot.id for slot in unwanted])
+    # Booked and running slots keep their time, so new slots must fit around them.
+    retained = [slot for slot in unwanted if slot.id in booked or slot.starts_at <= now]
+    retained_times = [SlotTime(slot.starts_at, slot.ends_at) for slot in retained]
+    retained_ids = {slot.id for slot in retained}
+    withdrawn_ids = {slot.id for slot in unwanted} - retained_ids
+
+    slot_repository.set_status(db, retained_ids, SlotStatus.RETAINED)
+    slot_repository.set_status(db, withdrawn_ids, SlotStatus.WITHDRAWN)
     slot_repository.open_slots(
         db,
         resource.id,
         sorted(
             slot
-            for slot in wanted - kept
-            # A slot that has already started keeps its time until it ends.
-            if not any(slot.overlaps(other) for other in kept - wanted)
+            for slot in wanted - already_open
+            if not any(slot.overlaps(other) for other in retained_times)
         ),
     )
     resource.slots_created_through = last_day

@@ -4,16 +4,19 @@ from uuid import UUID
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import ExcludeConstraint
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infrastructure.database import Base
 from app.infrastructure.models.columns import enum_column
+from app.infrastructure.models.venue import Resource
 
 
 class SlotStatus(StrEnum):
-    """Whether the slot is part of the current schedule. This does not say if it is booked."""
+    """How the slot relates to the current schedule. This does not say if it can be booked."""
 
     OPEN = "open"
+    # No longer in the schedule, but its time stays occupied because of a booking.
+    RETAINED = "retained"
     WITHDRAWN = "withdrawn"
 
 
@@ -28,7 +31,7 @@ class Slot(Base):
         ExcludeConstraint(
             ("resource_id", "="),
             (text("tstzrange(starts_at, ends_at)"), "&&"),
-            where=text("status = 'open'"),
+            where=text("status IN ('open', 'retained')"),
             using="gist",
             name="ex_slots_no_overlap",
         ),
@@ -41,3 +44,5 @@ class Slot(Base):
     status: Mapped[SlotStatus] = mapped_column(
         enum_column(SlotStatus, "status"), server_default=SlotStatus.OPEN.value
     )
+
+    resource: Mapped[Resource] = relationship()

@@ -1,0 +1,72 @@
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Header, Query, status
+
+from app.api.deps import CurrentActor, DbSession
+from app.api.v1.responses import BAD_INPUT, CONFLICT, CSRF, NOT_FOUND, NOT_LOGGED_IN
+from app.schemas.bookings import BookingResponse, HoldCreate
+from app.schemas.common import Page, Pagination
+from app.services import booking_service
+from app.services.booking_service import BookingDetails
+
+router = APIRouter(
+    prefix="/bookings", tags=["bookings"], responses={**BAD_INPUT, **NOT_LOGGED_IN, **CSRF}
+)
+
+IdempotencyKey = Annotated[
+    str,
+    Header(
+        alias="Idempotency-Key",
+        min_length=1,
+        max_length=255,
+        pattern=r"^[\x21-\x7e]+$",
+        description="A new random value for each attempt, reused only to retry that attempt.",
+    ),
+]
+
+
+@router.post(
+    "/holds",
+    status_code=status.HTTP_201_CREATED,
+    response_model=BookingResponse,
+    responses={**NOT_FOUND, **CONFLICT},
+)
+def create_hold(
+    payload: HoldCreate, idempotency_key: IdempotencyKey, db: DbSession, actor: CurrentActor
+) -> BookingDetails:
+    """Hold a slot for 5 minutes, or until it starts if that is sooner.
+
+    Repeating a request with the same key and slot returns the original answer, whether it was a
+    hold or a 409. Using the key for another slot returns 409.
+    """
+    return booking_service.create_hold(
+        db, actor, slot_id=payload.slot_id, idempotency_key=idempotency_key
+    )
+
+
+@router.get("/me")
+def list_own_bookings(
+    db: DbSession, actor: CurrentActor, page: Annotated[Pagination, Query()]
+) -> Page[BookingResponse]:
+    """The logged-in user's bookings, newest first."""
+    bookings, total = booking_service.list_own_bookings(
+        db, actor, limit=page.limit, offset=page.offset
+    )
+    return Page(
+        items=[BookingResponse.model_validate(booking) for booking in bookings], total=total
+    )
+
+
+@router.get("/{booking_id}", response_model=BookingResponse, responses=NOT_FOUND)
+def get_booking(booking_id: UUID, db: DbSession, actor: CurrentActor) -> BookingDetails:
+    """For the customer who booked, the venue's owner and administrators."""
+    return booking_service.get_booking(db, actor, booking_id)
+
+
+@router.post(
+    "/{booking_id}/cancel", response_model=BookingResponse, responses={**NOT_FOUND, **CONFLICT}
+)
+def cancel_booking(booking_id: UUID, db: DbSession, actor: CurrentActor) -> BookingDetails:
+    """Cancel a confirmed booking before it starts. For the customer who booked, or an admin."""
+    return booking_service.cancel_booking(db, actor, booking_id)

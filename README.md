@@ -2,7 +2,7 @@
 
 A concurrency-safe slot booking platform. Customers find a venue resource, hold a time slot while they pay, and manage their bookings. Venue owners manage their own venues and resources.
 
-> **Status:** owners can set up venues and opening hours, and customers can browse available times. Booking and payment have not been built yet, and the design below describes the intended product.
+> **Status:** owners can set up venues and opening hours, and customers can browse available times. The API can hold a slot, list bookings and cancel them, but there are no booking screens or payments yet. The design below describes the intended product.
 
 ## Design goals
 
@@ -32,7 +32,7 @@ The application is a modular monolith: one backend codebase, with the API and th
 - [x] Project foundation
 - [x] Accounts and roles
 - [x] Venues, resources and availability
-- [ ] Booking engine and concurrency tests
+- [x] Booking engine and concurrency tests
 - [ ] Caching and hold expiry
 - [ ] Razorpay test payments
 - [ ] Complete frontend
@@ -97,6 +97,24 @@ After logging in, a venue owner opens **Your venues**, adds a venue, adds someth
 - PostgreSQL refuses overlapping slots for the same resource.
 - Prices are whole numbers of paise. Capacity is only information, because one booking takes the whole slot.
 - Venues and resources are hidden instead of deleted, so booking records stay intact.
+
+## Bookings
+
+These are API endpoints for now. All of them need a login, and the interactive API docs describe them in full.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/v1/bookings/holds` | Hold a slot. Needs an `Idempotency-Key` header with a new random value for each attempt. |
+| `GET /api/v1/bookings/me` | Your bookings, newest first |
+| `GET /api/v1/bookings/{id}` | One booking, for its customer, the venue's owner or an admin |
+| `POST /api/v1/bookings/{id}/cancel` | Cancel a confirmed booking before it starts |
+
+- A hold lasts 5 minutes, or until the slot starts if that is sooner. After that the slot is free again at once, even if nothing has updated the database row.
+- Sending the same key and slot again returns the original answer, including a refusal. Using a key for another slot returns 409.
+- If the schedule changes, booked slots stay and new slots are fitted around them.
+- The API works on as many requests at once as it has database connections (`DB_POOL_SIZE` plus `DB_MAX_OVERFLOW`). Further requests wait their turn.
+
+`tests/integration/test_booking_concurrency.py` sends 100 simultaneous requests for one slot to real PostgreSQL. Exactly one succeeds and 99 get a 409.
 
 ## Checks
 

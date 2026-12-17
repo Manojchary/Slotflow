@@ -1,9 +1,11 @@
 """Database engine, session lifecycle and the declarative base."""
 
-from collections.abc import Iterator
+from asyncio import Semaphore
+from collections.abc import AsyncIterator, Iterator
+from typing import Annotated
 
 import psycopg
-from fastapi import Request
+from fastapi import Depends, Request
 from sqlalchemy import Engine, MetaData, create_engine, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -41,7 +43,24 @@ def build_session_factory(engine: Engine) -> sessionmaker[Session]:
     return sessionmaker(bind=engine, expire_on_commit=False)
 
 
-def get_db(request: Request) -> Iterator[Session]:
+def build_session_limit(settings: DatabaseSettings) -> Semaphore:
+    return Semaphore(settings.db_pool_size + settings.db_max_overflow)
+
+
+async def _wait_for_connection(request: Request) -> AsyncIterator[None]:
+    """Admit only as many requests as there are connections. The others wait here.
+
+    Waiting inside the pool instead would block a worker thread. Enough waiting requests would
+    then take every thread, and the requests that hold the connections could never finish.
+    """
+    limit: Semaphore = request.app.state.session_limit
+    async with limit:
+        yield
+
+
+def get_db(
+    request: Request, _: Annotated[None, Depends(_wait_for_connection)]
+) -> Iterator[Session]:
     """Provide one session per request. Services decide when to commit."""
     session_factory: sessionmaker[Session] = request.app.state.session_factory
     with session_factory() as session:

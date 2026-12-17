@@ -176,10 +176,14 @@ def test_a_slot_in_progress_is_kept_when_the_schedule_changes(
     schedule_service.update_slots(db, resource, nine + timedelta(minutes=5))
     db.commit()
     body = availability(client, resource_id, date_from=day)
-    # 09:30 would overlap the slot that runs until 10:00.
+    # 09:30 would overlap the slot that runs until 10:00. That slot itself can no longer be booked.
     assert local_starts(body) == [
-        f"{day} {start}" for start in ("09:00", "10:00", "10:30", "11:00", "11:30")
+        f"{day} {start}" for start in ("10:00", "10:30", "11:00", "11:30")
     ]
+    running = db.scalars(
+        select(Slot).where(Slot.starts_at == nine).execution_options(populate_existing=True)
+    ).one()
+    assert running.status is SlotStatus.RETAINED
 
 
 def test_database_refuses_overlapping_open_slots(db: Session, resource_id: str) -> None:
