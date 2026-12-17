@@ -1,15 +1,13 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.config import Settings
 from app.main import create_app
+from tests.settings import make_settings
 
 
 @pytest.fixture
-def client_without_database(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    # Port 1 refuses connections, which stands in for a database outage.
-    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://someone:s3cret@127.0.0.1:1/app")
-    return TestClient(create_app(Settings()))
+def client_without_database() -> TestClient:
+    return TestClient(create_app(make_settings()))
 
 
 def test_health_does_not_need_the_database(client_without_database: TestClient) -> None:

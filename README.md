@@ -2,7 +2,7 @@
 
 A concurrency-safe slot booking platform. Customers find a venue resource, hold a time slot while they pay, and manage their bookings. Venue owners manage their own venues and resources.
 
-> **Status:** the project foundation is in place. Booking features have not been built yet, and the design below describes the intended product.
+> **Status:** accounts, login and roles work in the API. Venues, bookings and login screens have not been built yet, and the design below describes the intended product.
 
 ## Design goals
 
@@ -30,7 +30,7 @@ The application is a modular monolith: one backend codebase, with the API and th
 ## Roadmap
 
 - [x] Project foundation
-- [ ] Accounts and roles
+- [x] Accounts and roles
 - [ ] Venues, resources and availability
 - [ ] Booking engine and concurrency tests
 - [ ] Caching and hold expiry
@@ -76,9 +76,21 @@ The ports accept connections only from your own computer. If one is already in u
 
 `docker compose down` stops everything and keeps the database. Adding `-v` also deletes the database.
 
+## Accounts and roles
+
+Anyone can register, and every new account is a customer. To make a registered user a venue owner or an administrator, run this on the server:
+
+```
+docker compose exec api python -m app.cli set-role person@example.com owner
+```
+
+The roles are `customer`, `owner` and `admin`. A change applies to existing logins immediately.
+
+**Login security:** the access token is kept in an `HttpOnly` cookie that page scripts cannot read, and it lasts 60 minutes. Requests that change something must also send the header `X-SlotFlow-Request: 1`, which other websites cannot do. For the cookie to work once deployed, the frontend and the API must share a site.
+
 ## Checks
 
-Run these while the services are up. The integration tests recreate a separate `slotflow_test` database and leave development data alone.
+Run these while the services are up. The integration tests recreate their own `slotflow_test` databases and leave development data alone.
 
 ```
 docker compose exec api ruff check .
@@ -111,8 +123,11 @@ Afterwards, rebuild with `docker compose up --build -d -V`. The `-V` option refr
 | Folder | Contents |
 |---|---|
 | `backend/app/api` | HTTP routes |
-| `backend/app/core` | Settings, logging and error handling |
-| `backend/app/infrastructure` | Database connection |
+| `backend/app/core` | Settings, logging, security and error handling |
+| `backend/app/domain` | Roles, access rules and other business rules |
+| `backend/app/services` | Use cases and transactions |
+| `backend/app/repositories` | Database queries |
+| `backend/app/infrastructure` | Database connection and tables |
 | `backend/app/migrations` | Alembic migrations |
 | `backend/tests` | Unit and integration tests |
 | `frontend/src` | React application |

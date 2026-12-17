@@ -3,9 +3,10 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 
-from app.api.v1 import health
+from app.api.deps import require_csrf_header
+from app.api.v1 import auth, health
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
@@ -23,11 +24,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine.dispose()
 
     app = FastAPI(title="SlotFlow API", version="0.1.0", lifespan=lifespan)
+    app.state.settings = settings
     app.state.session_factory = build_session_factory(engine)
     register_error_handlers(app)
 
     api_v1 = APIRouter(prefix="/api/v1")
     api_v1.include_router(health.router)
+    # Every router that browsers use needs the CSRF check. Provider webhooks will not.
+    api_v1.include_router(auth.router, dependencies=[Depends(require_csrf_header)])
     app.include_router(api_v1)
     return app
 

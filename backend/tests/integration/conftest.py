@@ -1,35 +1,77 @@
-"""Integration tests use their own database and never touch development data."""
+"""Integration tests use their own databases and never touch development data."""
 
 import os
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session
 
+from app.api.deps import CSRF_HEADER
 from app.core.config import Settings
-from app.infrastructure.database import build_engine
+from app.infrastructure.database import build_engine, build_session_factory
+from app.main import create_app
+from tests.settings import make_settings
 
-TEST_DATABASE = "slotflow_test"
+ALEMBIC_INI = Path(__file__).parents[2] / "alembic.ini"
 
 
-@pytest.fixture
-def settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
-    """Settings for a freshly created, empty test database."""
+def recreate_database(name: str) -> str:
+    """Create an empty database and return its URL."""
     server_url = make_url(os.environ["DATABASE_URL"])
     admin = create_engine(server_url.set(database="postgres"), isolation_level="AUTOCOMMIT")
     with admin.connect() as connection:
-        connection.execute(text(f"DROP DATABASE IF EXISTS {TEST_DATABASE} WITH (FORCE)"))
-        connection.execute(text(f"CREATE DATABASE {TEST_DATABASE}"))
+        connection.execute(text(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
+        connection.execute(text(f"CREATE DATABASE {name}"))
     admin.dispose()
-
-    test_url = server_url.set(database=TEST_DATABASE)
-    monkeypatch.setenv("DATABASE_URL", test_url.render_as_string(hide_password=False))
-    return Settings()
+    return server_url.set(database=name).render_as_string(hide_password=False)
 
 
 @pytest.fixture
-def engine(settings: Settings) -> Iterator[Engine]:
-    engine = build_engine(settings)
+def empty_database(monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
+    """A new database without tables. Alembic commands in the test use it too."""
+    url = recreate_database("slotflow_test_empty")
+    monkeypatch.setenv("DATABASE_URL", url)
+    engine = build_engine(make_settings(url))
     yield engine
     engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def migrated_settings() -> Settings:
+    """One migrated database for the whole run."""
+    url = recreate_database("slotflow_test")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("DATABASE_URL", url)
+        command.upgrade(Config(str(ALEMBIC_INI)), "head")
+    return make_settings(url)
+
+
+@pytest.fixture
+def settings(migrated_settings: Settings) -> Settings:
+    """Settings for the migrated database, emptied before each test."""
+    engine = build_engine(migrated_settings)
+    with engine.begin() as connection:
+        connection.execute(text("TRUNCATE users CASCADE"))
+    engine.dispose()
+    return migrated_settings
+
+
+@pytest.fixture
+def db(settings: Settings) -> Iterator[Session]:
+    engine = build_engine(settings)
+    with build_session_factory(engine)() as session:
+        yield session
+    engine.dispose()
+
+
+@pytest.fixture
+def client(settings: Settings) -> Iterator[TestClient]:
+    """A browser-like client that sends the CSRF header, as the frontend does."""
+    with TestClient(create_app(settings), headers={CSRF_HEADER: "1"}) as client:
+        yield client

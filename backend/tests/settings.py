@@ -1,0 +1,20 @@
+"""Settings for tests. None of these values is used anywhere else."""
+
+from typing import Any
+
+from pydantic import SecretStr
+
+from app.core.config import Settings
+
+UNREACHABLE_DATABASE = "postgresql+psycopg://someone:s3cret@127.0.0.1:1/app"
+TEST_JWT_SECRET = "test-only-signing-key-0123456789abcdef"
+
+
+def make_settings(database_url: str = UNREACHABLE_DATABASE, **overrides: Any) -> Settings:
+    values: dict[str, Any] = {
+        "app_env": "test",
+        "database_url": SecretStr(database_url),
+        "jwt_secret": SecretStr(TEST_JWT_SECRET),
+        **overrides,
+    }
+    return Settings(**values)

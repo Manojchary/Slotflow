@@ -2,11 +2,13 @@
 
 from collections.abc import Iterator
 
+import psycopg
 from fastapi import Request
 from sqlalchemy import Engine, MetaData, create_engine, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from app.core.config import Settings
+from app.core.config import DatabaseSettings
 
 # Explicit names keep constraints predictable, so migrations can refer to them.
 NAMING_CONVENTION = {
@@ -22,7 +24,7 @@ class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
-def build_engine(settings: Settings) -> Engine:
+def build_engine(settings: DatabaseSettings) -> Engine:
     return create_engine(
         settings.database_url.get_secret_value(),
         pool_size=settings.db_pool_size,
@@ -49,3 +51,10 @@ def get_db(request: Request) -> Iterator[Session]:
 def check_database(session: Session) -> None:
     """Raise if the database cannot answer a trivial query."""
     session.execute(text("SELECT 1"))
+
+
+def violated_constraint(error: IntegrityError) -> str | None:
+    """Name the broken constraint, so that services translate only the one they expect."""
+    if isinstance(error.orig, psycopg.Error):
+        return error.orig.diag.constraint_name
+    return None

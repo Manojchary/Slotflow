@@ -1,22 +1,22 @@
 """Application settings, loaded from environment variables and checked at startup."""
 
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
+# Marks the placeholder in .env.example, which must never sign tokens on a real server.
+LOCAL_ONLY_MARKER = "local-development-only"
 
-class Settings(BaseSettings):
-    """Required values have no default, so the process refuses to start without them."""
 
-    # Validation errors must never echo a connection string back into the logs.
+class DatabaseSettings(BaseSettings):
+    """What migrations and maintenance commands need. They never see the signing key."""
+
+    # Validation errors must never echo a secret back into the logs.
     model_config = SettingsConfigDict(extra="ignore", hide_input_in_errors=True)
-
-    app_env: Literal["local", "test", "deployed"] = "local"
-    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
     database_url: SecretStr
     db_pool_size: int = Field(default=5, ge=1)
@@ -33,6 +33,26 @@ class Settings(BaseSettings):
         if driver != "postgresql+psycopg":
             raise ValueError("DATABASE_URL must start with postgresql+psycopg://")
         return value
+
+
+class Settings(DatabaseSettings):
+    """API settings. Required values have no default, so the API refuses to start without them."""
+
+    app_env: Literal["local", "test", "deployed"] = "local"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    jwt_secret: SecretStr = Field(min_length=32)
+    access_token_minutes: int = Field(default=60, ge=5, le=240)
+
+    @model_validator(mode="after")
+    def reject_placeholder_secret_when_deployed(self) -> Self:
+        if self.app_env == "deployed" and LOCAL_ONLY_MARKER in self.jwt_secret.get_secret_value():
+            raise ValueError("JWT_SECRET is still the local placeholder")
+        return self
+
+    @property
+    def secure_cookies(self) -> bool:
+        return self.app_env == "deployed"
 
 
 @lru_cache

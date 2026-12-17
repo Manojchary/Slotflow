@@ -5,10 +5,12 @@ description = "SlotFlow API"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "alembic>=1.20,<2",
+    "argon2-cffi>=25.1,<26",
     "fastapi>=0.168,<0.169",
     "psycopg[binary]>=3.3,<4",
-    "pydantic>=2.14,<3",
+    "pydantic[email]>=2.14,<3",
     "pydantic-settings>=2.16,<3",
+    "pyjwt>=2.10,<3",
     "sqlalchemy>=2.1,<2.2",
     "uvicorn>=0.58,<0.59",
 ]
@@ -37,7 +39,8 @@ select = ["E", "F", "W", "I", "UP", "B", "S", "C4", "SIM", "RUF"]
 extend-immutable-calls = ["fastapi.Depends"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]
+# Tests use assert and made-up passwords.
+"tests/**" = ["S101", "S105", "S106"]
 
 [tool.mypy]
 python_version = "3.13"

@@ -33,6 +33,7 @@ jobs:
     env:
       APP_ENV: test
       DATABASE_URL: postgresql+psycopg://slotflow:ci-only@localhost:5432/slotflow
+      JWT_SECRET: ci-only-signing-key-0123456789abcdef
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

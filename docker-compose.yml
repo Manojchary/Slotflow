@@ -35,6 +35,7 @@ services:
     environment:
       APP_ENV: local
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      JWT_SECRET: ${JWT_SECRET:?Add JWT_SECRET to .env, see .env.example}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       # File events do not cross from a Windows folder into a container, so poll.
       WATCHFILES_FORCE_POLLING: "true"

@@ -4,7 +4,8 @@ from logging.config import fileConfig
 
 from alembic import context
 
-from app.core.config import Settings
+from app.core.config import DatabaseSettings
+from app.infrastructure import models  # noqa: F401 - registers every table
 from app.infrastructure.database import Base, build_engine
 
 config = context.config
@@ -26,7 +27,7 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    engine = build_engine(Settings())
+    engine = build_engine(DatabaseSettings())
     try:
         with engine.connect() as connection:
             context.configure(connection=connection, target_metadata=target_metadata)
