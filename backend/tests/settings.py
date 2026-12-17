@@ -17,6 +17,10 @@ def make_settings(database_url: str = UNREACHABLE_DATABASE, **overrides: Any) ->
         "database_url": SecretStr(database_url),
         "redis_url": SecretStr(UNREACHABLE_REDIS),
         "jwt_secret": SecretStr(TEST_JWT_SECRET),
+        # Never use a developer's own keys from the environment.
+        "razorpay_key_id": None,
+        "razorpay_key_secret": None,
+        "razorpay_webhook_secret": None,
         **overrides,
     }
     return Settings(**values)

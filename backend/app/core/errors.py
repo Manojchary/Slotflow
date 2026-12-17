@@ -16,6 +16,7 @@ from app.domain.errors import (
     InvalidInputError,
     NotFoundError,
     PermissionDeniedError,
+    ServiceUnavailableError,
 )
 
 logger = logging.getLogger(__name__)
@@ -26,6 +27,7 @@ STATUS_BY_ERROR: dict[type[DomainError], int] = {
     NotFoundError: 404,
     ConflictError: 409,
     InvalidInputError: 422,
+    ServiceUnavailableError: 503,
 }
 
 CODE_BY_STATUS = {404: "not_found", 405: "method_not_allowed"}

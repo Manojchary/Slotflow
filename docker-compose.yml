@@ -56,6 +56,10 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Add JWT_SECRET to .env, see .env.example}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       REDIS_URL: redis://redis:6379/0
+      # Payments stay off while these are empty. Only test mode keys are accepted.
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
       # Looking up the name of a stopped container takes 8 seconds by default.
       RES_OPTIONS: "timeout:1 attempts:1"
       # File events do not cross from a Windows folder into a container, so poll.

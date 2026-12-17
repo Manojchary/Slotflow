@@ -3,12 +3,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, Header, Query, status
 
-from app.api.deps import Cache, CurrentActor, DbSession, Queue
-from app.api.v1.responses import BAD_INPUT, CONFLICT, CSRF, NOT_FOUND, NOT_LOGGED_IN
+from app.api.deps import Cache, CurrentActor, DbSession, Payments, Queue
+from app.api.v1.responses import BAD_INPUT, CONFLICT, CSRF, NOT_FOUND, NOT_LOGGED_IN, UNAVAILABLE
+from app.infrastructure.models import PaymentAttempt
 from app.schemas.bookings import BookingResponse, HoldCreate
 from app.schemas.common import Page, Pagination
-from app.services import booking_service
+from app.schemas.payments import CheckoutResponse, PaymentResponse
+from app.services import booking_service, payment_service
 from app.services.booking_service import BookingDetails
+from app.services.payment_service import Checkout
 
 router = APIRouter(
     prefix="/bookings", tags=["bookings"], responses={**BAD_INPUT, **NOT_LOGGED_IN, **CSRF}
@@ -77,3 +80,21 @@ def cancel_booking(
 ) -> BookingDetails:
     """Cancel a confirmed booking before it starts. For the customer who booked, or an admin."""
     return booking_service.cancel_booking(db, actor, cache, booking_id)
+
+
+@router.post(
+    "/{booking_id}/payment",
+    response_model=CheckoutResponse,
+    responses={**NOT_FOUND, **CONFLICT, **UNAVAILABLE},
+)
+def start_payment(
+    booking_id: UUID, db: DbSession, actor: CurrentActor, payments: Payments
+) -> Checkout:
+    """Create a Razorpay order for your own hold. Repeating this returns the same order."""
+    return payment_service.start_payment(db, actor, payments, booking_id)
+
+
+@router.get("/{booking_id}/payment", response_model=PaymentResponse, responses=NOT_FOUND)
+def get_payment(booking_id: UUID, db: DbSession, actor: CurrentActor) -> PaymentAttempt:
+    """The payment's state. After Checkout closes, ask here until it is no longer `open`."""
+    return payment_service.get_payment(db, actor, booking_id)

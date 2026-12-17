@@ -26,5 +26,9 @@ class ConflictError(DomainError):
     pass
 
 
+class ServiceUnavailableError(DomainError):
+    """Something this depends on is missing or down. Trying again later can help."""
+
+
 class InvalidInputError(DomainError):
     """The request has the right shape but breaks a business rule."""

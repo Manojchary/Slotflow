@@ -2,7 +2,7 @@
 
 A concurrency-safe slot booking platform. Customers find a venue resource, hold a time slot while they pay, and manage their bookings. Venue owners manage their own venues and resources.
 
-> **Status:** owners can set up venues and opening hours, and customers can browse available times. The API can hold a slot, list bookings and cancel them, but there are no booking screens or payments yet. The design below describes the intended product.
+> **Status:** owners can set up venues and opening hours, and customers can browse available times. The API can hold a slot, take a Razorpay test payment, list bookings and cancel them, but there are no booking or payment screens yet. The design below describes the intended product.
 
 ## Design goals
 
@@ -34,7 +34,7 @@ The application is a modular monolith: one backend codebase, with the API and th
 - [x] Venues, resources and availability
 - [x] Booking engine and concurrency tests
 - [x] Caching and hold expiry
-- [ ] Razorpay test payments
+- [x] Razorpay test payments (backend)
 - [ ] Complete frontend
 - [ ] Testing and hardening
 - [ ] AWS infrastructure and deployment
@@ -115,6 +115,40 @@ These are API endpoints for now. All of them need a login, and the interactive A
 - The API works on as many requests at once as it has database connections (`DB_POOL_SIZE` plus `DB_MAX_OVERFLOW`). Further requests wait their turn.
 
 `tests/integration/test_booking_concurrency.py` sends 100 simultaneous requests for one slot to real PostgreSQL. Exactly one succeeds and 99 get a 409.
+
+## Payments
+
+Payments use Razorpay **test mode** only. No real money moves, and the API refuses to start with a live key. Payments stay off until you set these in `.env`:
+
+| Variable | Value |
+|---|---|
+| `RAZORPAY_KEY_ID` | The test key id from the Razorpay Dashboard. It starts with `rzp_test_`. |
+| `RAZORPAY_KEY_SECRET` | The secret that belongs to that key |
+| `RAZORPAY_WEBHOOK_SECRET` | A long random value that you choose and also enter for the webhook. It must differ from the key secret. |
+
+Then run `docker compose up -d`. In the Dashboard, in test mode:
+
+1. Add a webhook for the events `payment.captured` and `order.paid`. Its address is your public API address followed by `/api/v1/payments/webhooks/razorpay`. Razorpay cannot reach `localhost`, so local testing needs a tunnel.
+2. Keep automatic payment capture on. A payment that is only authorized does not confirm a booking.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/v1/bookings/{id}/payment` | Create the Razorpay order for your own hold, and get the public fields that Checkout needs |
+| `GET /api/v1/bookings/{id}/payment` | The state of the payment |
+| `POST /api/v1/payments/webhooks/razorpay` | For Razorpay only |
+
+- **Only the webhook confirms a booking.** Its signature is checked over the exact bytes received before anything is read. What the browser reports after Checkout is never proof, and closing the browser loses nothing.
+- **Repeats are safe.** Asking for an order again returns the same one. Each webhook event is stored once and takes effect once. If processing fails, Razorpay's next delivery finishes it.
+- **Late payments.** A payment that arrives after the hold ended never confirms the booking or takes the slot. It is recorded as `needs_review`, and so is a payment with a different amount.
+- **Refunds are manual.** The app never refunds by itself, also not when a paid booking is cancelled. Use the Razorpay Dashboard.
+
+To list the payments that a person has to look at:
+
+```
+docker compose exec db psql -U slotflow -d slotflow -c "SELECT received_at, outcome, provider_payment_id, provider_order_id, amount_paise FROM payment_events WHERE outcome IN ('late_payment', 'amount_mismatch', 'booking_mismatch', 'extra_payment', 'unknown_order') ORDER BY received_at"
+```
+
+Payment tests use a stand-in for Razorpay, so they need no keys and no network.
 
 ## Caching and background work
 

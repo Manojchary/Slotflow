@@ -20,6 +20,7 @@ from app.infrastructure.availability_cache import AvailabilityCache
 from app.infrastructure.celery_app import ExpiryQueue
 from app.infrastructure.database import get_db
 from app.infrastructure.models import User
+from app.infrastructure.razorpay import RazorpayGateway
 from app.services import auth_service
 
 ACCESS_COOKIE = "slotflow_access"
@@ -47,6 +48,12 @@ def get_expiry_queue(request: Request) -> ExpiryQueue:
     return queue
 
 
+def get_payment_gateway(request: Request) -> RazorpayGateway:
+    gateway: RazorpayGateway = request.app.state.payment_gateway
+    return gateway
+
+
+Payments = Annotated[RazorpayGateway, Depends(get_payment_gateway)]
 Cache = Annotated[AvailabilityCache, Depends(get_availability_cache)]
 Queue = Annotated[ExpiryQueue, Depends(get_expiry_queue)]
 

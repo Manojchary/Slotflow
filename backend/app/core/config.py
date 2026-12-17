@@ -64,6 +64,33 @@ class Settings(WorkerSettings):
     jwt_secret: SecretStr = Field(min_length=32)
     access_token_minutes: int = Field(default=60, ge=5, le=240)
 
+    # Payments stay off until these are set. An empty value counts as not set.
+    razorpay_key_id: str | None = None
+    razorpay_key_secret: SecretStr | None = None
+    razorpay_webhook_secret: SecretStr | None = None
+
+    @field_validator(
+        "razorpay_key_id", "razorpay_key_secret", "razorpay_webhook_secret", mode="before"
+    )
+    @classmethod
+    def treat_empty_as_unset(cls, value: object) -> object:
+        return None if value == "" else value
+
+    @field_validator("razorpay_key_id")
+    @classmethod
+    def allow_only_test_mode(cls, value: str | None) -> str | None:
+        if value is not None and not value.startswith("rzp_test_"):
+            raise ValueError("RAZORPAY_KEY_ID must be a test mode key, starting with rzp_test_")
+        return value
+
+    @model_validator(mode="after")
+    def check_razorpay_secrets(self) -> Self:
+        if (self.razorpay_key_id is None) != (self.razorpay_key_secret is None):
+            raise ValueError("Set both RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET, or neither")
+        if self.razorpay_key_secret and self.razorpay_key_secret == self.razorpay_webhook_secret:
+            raise ValueError("RAZORPAY_WEBHOOK_SECRET must differ from RAZORPAY_KEY_SECRET")
+        return self
+
     @model_validator(mode="after")
     def reject_placeholder_secret_when_deployed(self) -> Self:
         if self.app_env == "deployed" and LOCAL_ONLY_MARKER in self.jwt_secret.get_secret_value():

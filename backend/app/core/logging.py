@@ -9,3 +9,5 @@ def configure_logging(level: str) -> None:
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
         force=True,
     )
+    # Would log the address of every call to the payment provider.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
