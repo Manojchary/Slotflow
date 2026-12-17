@@ -24,3 +24,7 @@ class NotFoundError(DomainError):
 
 class ConflictError(DomainError):
     pass
+
+
+class InvalidInputError(DomainError):
+    """The request has the right shape but breaks a business rule."""

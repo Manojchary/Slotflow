@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, Depends, FastAPI
 
 from app.api.deps import require_csrf_header
-from app.api.v1 import auth, health
+from app.api.v1 import auth, health, owner, venues
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
@@ -31,7 +31,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api_v1 = APIRouter(prefix="/api/v1")
     api_v1.include_router(health.router)
     # Every router that browsers use needs the CSRF check. Provider webhooks will not.
-    api_v1.include_router(auth.router, dependencies=[Depends(require_csrf_header)])
+    for router in (auth.router, venues.router, owner.router):
+        api_v1.include_router(router, dependencies=[Depends(require_csrf_header)])
     app.include_router(api_v1)
     return app
 

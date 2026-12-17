@@ -3,6 +3,7 @@ from typing import Any
 from fastapi import APIRouter, Response, status
 
 from app.api.deps import ACCESS_COOKIE, AppSettings, CurrentUser, DbSession
+from app.api.v1.responses import NOT_LOGGED_IN
 from app.core.config import Settings
 from app.core.errors import ErrorResponse
 from app.core.security import create_access_token
@@ -16,9 +17,6 @@ INPUT_ERRORS: dict[int | str, dict[str, Any]] = {
     400: {"model": ErrorResponse, "description": "Malformed request"},
     403: {"model": ErrorResponse, "description": "CSRF header missing"},
     422: {"model": ErrorResponse, "description": "Value not valid"},
-}
-NOT_LOGGED_IN: dict[int | str, dict[str, Any]] = {
-    401: {"model": ErrorResponse, "description": "Not logged in"}
 }
 
 

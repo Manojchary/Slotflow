@@ -2,7 +2,7 @@
 
 A concurrency-safe slot booking platform. Customers find a venue resource, hold a time slot while they pay, and manage their bookings. Venue owners manage their own venues and resources.
 
-> **Status:** accounts, login and roles work in the API. Venues, bookings and login screens have not been built yet, and the design below describes the intended product.
+> **Status:** owners can set up venues and opening hours, and customers can browse available times. Booking and payment have not been built yet, and the design below describes the intended product.
 
 ## Design goals
 
@@ -31,7 +31,7 @@ The application is a modular monolith: one backend codebase, with the API and th
 
 - [x] Project foundation
 - [x] Accounts and roles
-- [ ] Venues, resources and availability
+- [x] Venues, resources and availability
 - [ ] Booking engine and concurrency tests
 - [ ] Caching and hold expiry
 - [ ] Razorpay test payments
@@ -88,6 +88,16 @@ The roles are `customer`, `owner` and `admin`. A change applies to existing logi
 
 **Login security:** the access token is kept in an `HttpOnly` cookie that page scripts cannot read, and it lasts 60 minutes. Requests that change something must also send the header `X-SlotFlow-Request: 1`, which other websites cannot do. For the cookie to work once deployed, the frontend and the API must share a site.
 
+## Venues and time slots
+
+After logging in, a venue owner opens **Your venues**, adds a venue, adds something to book (a court, room or desk) and sets its weekly opening hours. Customers can browse without an account.
+
+- Opening hours are in the venue's time zone. Slots are stored as exact UTC times and keep their full length when clocks change.
+- Customers see slots from today up to 30 days ahead. New days are created the first time someone looks at them.
+- PostgreSQL refuses overlapping slots for the same resource.
+- Prices are whole numbers of paise. Capacity is only information, because one booking takes the whole slot.
+- Venues and resources are hidden instead of deleted, so booking records stay intact.
+
 ## Checks
 
 Run these while the services are up. The integration tests recreate their own `slotflow_test` databases and leave development data alone.
@@ -124,7 +134,7 @@ Afterwards, rebuild with `docker compose up --build -d -V`. The `-V` option refr
 |---|---|
 | `backend/app/api` | HTTP routes |
 | `backend/app/core` | Settings, logging, security and error handling |
-| `backend/app/domain` | Roles, access rules and other business rules |
+| `backend/app/domain` | Roles, access, opening hours and other business rules |
 | `backend/app/services` | Use cases and transactions |
 | `backend/app/repositories` | Database queries |
 | `backend/app/infrastructure` | Database connection and tables |

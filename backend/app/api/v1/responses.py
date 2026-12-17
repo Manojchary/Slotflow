@@ -1,0 +1,20 @@
+"""Error descriptions for the API documentation."""
+
+from typing import Any
+
+from app.core.errors import ErrorResponse
+
+Responses = dict[int | str, dict[str, Any]]
+
+
+def _error(description: str) -> dict[str, Any]:
+    return {"model": ErrorResponse, "description": description}
+
+
+BAD_INPUT: Responses = {400: _error("Malformed request"), 422: _error("Value not valid")}
+NOT_FOUND: Responses = {404: _error("Not found, or not visible to customers")}
+NOT_LOGGED_IN: Responses = {401: _error("Not logged in")}
+OWNER_ONLY: Responses = {
+    **NOT_LOGGED_IN,
+    403: _error("Not the owner of this venue, or the CSRF header is missing"),
+}

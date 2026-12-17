@@ -1,11 +1,12 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, Enum, String, func, text, true
+from sqlalchemy import CheckConstraint, DateTime, String, func, text, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.domain.users import Actor, Role
 from app.infrastructure.database import Base
+from app.infrastructure.models.columns import enum_column
 
 
 class User(Base):
@@ -16,14 +17,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(254), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[Role] = mapped_column(
-        Enum(
-            Role,
-            name="role",
-            native_enum=False,
-            create_constraint=True,
-            length=20,
-            values_callable=lambda roles: [role.value for role in roles],
-        ),
+        enum_column(Role, "role"),
         server_default=Role.CUSTOMER.value,
     )
     is_active: Mapped[bool] = mapped_column(server_default=true())

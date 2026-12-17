@@ -13,6 +13,7 @@ from app.domain.errors import (
     AuthenticationError,
     ConflictError,
     DomainError,
+    InvalidInputError,
     NotFoundError,
     PermissionDeniedError,
 )
@@ -24,6 +25,7 @@ STATUS_BY_ERROR: dict[type[DomainError], int] = {
     PermissionDeniedError: 403,
     NotFoundError: 404,
     ConflictError: 409,
+    InvalidInputError: 422,
 }
 
 CODE_BY_STATUS = {404: "not_found", 405: "method_not_allowed"}

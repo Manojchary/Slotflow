@@ -1,20 +1,23 @@
 """Integration tests use their own databases and never touch development data."""
 
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
-from app.api.deps import CSRF_HEADER
+from app.api.deps import ACCESS_COOKIE, CSRF_HEADER
 from app.core.config import Settings
+from app.core.security import create_access_token
+from app.domain.users import Role
 from app.infrastructure.database import build_engine, build_session_factory
+from app.infrastructure.models import User
 from app.main import create_app
 from tests.settings import make_settings
 
@@ -75,3 +78,23 @@ def client(settings: Settings) -> Iterator[TestClient]:
     """A browser-like client that sends the CSRF header, as the frontend does."""
     with TestClient(create_app(settings), headers={CSRF_HEADER: "1"}) as client:
         yield client
+
+
+LogIn = Callable[[str, Role], None]
+
+
+@pytest.fixture
+def log_in(client: TestClient, db: Session, settings: Settings) -> LogIn:
+    """Switch the client to this person, and create their account on first use."""
+
+    def switch(name: str, role: Role) -> None:
+        email = f"{name}@example.com"
+        user = db.scalar(select(User).where(User.email == email))
+        if user is None:
+            user = User(email=email, password_hash="unused", role=role)
+            db.add(user)
+            db.commit()
+        client.cookies.clear()
+        client.cookies.set(ACCESS_COOKIE, create_access_token(user.id, settings))
+
+    return switch
