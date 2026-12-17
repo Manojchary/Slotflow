@@ -16,7 +16,7 @@ from app.infrastructure.database import violated_constraint
 from app.infrastructure.models import Booking, IdempotencyRecord, Slot, SlotStatus, User
 from app.repositories import booking_repository, slot_repository, venue_repository
 from app.services import booking_service, schedule_service
-from tests.integration.booking_helpers import PRICE, add_booking, add_slots, add_user
+from tests.integration.booking_helpers import PRICE, add_booking, add_slots, add_user, no_redis
 from tests.integration.conftest import LogIn
 from tests.integration.test_venues import error_code
 
@@ -271,7 +271,7 @@ def test_only_the_active_booking_violation_becomes_a_conflict(
     add_booking(db, add_user(db, "early").id, slot, BookingStatus.CONFIRMED)
     monkeypatch.setattr(booking_repository, "has_active_booking", lambda *_: False)
     with pytest.raises(ConflictError) as conflict:
-        booking_service.create_hold(db, actor, slot_id=slot.id, idempotency_key="a")
+        booking_service.create_hold(db, actor, *no_redis(), slot_id=slot.id, idempotency_key="a")
     assert conflict.value.code == "slot_unavailable"
     assert count(db, IdempotencyRecord) == 1
 
@@ -285,7 +285,7 @@ def test_only_the_active_booking_violation_becomes_a_conflict(
 
     monkeypatch.setattr(booking_repository, "add", broken_add)
     with pytest.raises(IntegrityError) as error:
-        booking_service.create_hold(db, actor, slot_id=slot.id, idempotency_key="b")
+        booking_service.create_hold(db, actor, *no_redis(), slot_id=slot.id, idempotency_key="b")
     assert violated_constraint(error.value) == "ck_bookings_amount_positive"
     db.rollback()
     # The failure left nothing behind, so the same key can be tried again.

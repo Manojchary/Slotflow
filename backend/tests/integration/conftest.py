@@ -8,6 +8,8 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from redis import Redis
 from sqlalchemy import Engine, create_engine, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
@@ -21,6 +23,8 @@ from app.infrastructure.models import User
 from app.main import create_app
 from tests.settings import make_settings
 
+# Development uses database 0.
+TEST_REDIS_DATABASE = 15
 ALEMBIC_INI = Path(__file__).parents[2] / "alembic.ini"
 
 
@@ -71,6 +75,17 @@ def db(settings: Settings) -> Iterator[Session]:
     with build_session_factory(engine)() as session:
         yield session
     engine.dispose()
+
+
+@pytest.fixture
+def redis_settings(settings: Settings) -> Iterator[Settings]:
+    """Like `settings`, with a real and empty Redis. Other tests run without Redis."""
+    server = os.environ["REDIS_URL"].rsplit("/", 1)[0]
+    url = f"{server}/{TEST_REDIS_DATABASE}"
+    with Redis.from_url(url) as redis:
+        redis.flushdb()
+        yield settings.model_copy(update={"redis_url": SecretStr(url)})
+        redis.flushdb()
 
 
 @pytest.fixture

@@ -10,22 +10,32 @@ from app.api.v1 import auth, bookings, health, owner, venues
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
+from app.infrastructure.availability_cache import AvailabilityCache
+from app.infrastructure.celery_app import ExpiryQueue
 from app.infrastructure.database import build_engine, build_session_factory, build_session_limit
+from app.infrastructure.redis import RedisGuard
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
     engine = build_engine(settings)
+    guard = RedisGuard()
+    cache = AvailabilityCache(settings, guard)
+    queue = ExpiryQueue(settings, guard)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
+        queue.close()
+        cache.close()
         engine.dispose()
 
     app = FastAPI(title="SlotFlow API", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.session_factory = build_session_factory(engine)
+    app.state.availability_cache = cache
+    app.state.expiry_queue = queue
     app.state.session_limit = build_session_limit(settings)
     register_error_handlers(app)
 

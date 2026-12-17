@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Header, Query, status
 
-from app.api.deps import CurrentActor, DbSession
+from app.api.deps import Cache, CurrentActor, DbSession, Queue
 from app.api.v1.responses import BAD_INPUT, CONFLICT, CSRF, NOT_FOUND, NOT_LOGGED_IN
 from app.schemas.bookings import BookingResponse, HoldCreate
 from app.schemas.common import Page, Pagination
@@ -33,7 +33,12 @@ IdempotencyKey = Annotated[
     responses={**NOT_FOUND, **CONFLICT},
 )
 def create_hold(
-    payload: HoldCreate, idempotency_key: IdempotencyKey, db: DbSession, actor: CurrentActor
+    payload: HoldCreate,
+    idempotency_key: IdempotencyKey,
+    db: DbSession,
+    actor: CurrentActor,
+    cache: Cache,
+    queue: Queue,
 ) -> BookingDetails:
     """Hold a slot for 5 minutes, or until it starts if that is sooner.
 
@@ -41,7 +46,7 @@ def create_hold(
     hold or a 409. Using the key for another slot returns 409.
     """
     return booking_service.create_hold(
-        db, actor, slot_id=payload.slot_id, idempotency_key=idempotency_key
+        db, actor, cache, queue, slot_id=payload.slot_id, idempotency_key=idempotency_key
     )
 
 
@@ -67,6 +72,8 @@ def get_booking(booking_id: UUID, db: DbSession, actor: CurrentActor) -> Booking
 @router.post(
     "/{booking_id}/cancel", response_model=BookingResponse, responses={**NOT_FOUND, **CONFLICT}
 )
-def cancel_booking(booking_id: UUID, db: DbSession, actor: CurrentActor) -> BookingDetails:
+def cancel_booking(
+    booking_id: UUID, db: DbSession, actor: CurrentActor, cache: Cache
+) -> BookingDetails:
     """Cancel a confirmed booking before it starts. For the customer who booked, or an admin."""
-    return booking_service.cancel_booking(db, actor, booking_id)
+    return booking_service.cancel_booking(db, actor, cache, booking_id)

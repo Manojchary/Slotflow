@@ -24,7 +24,7 @@ from app.infrastructure.models import Booking, IdempotencyRecord, Slot, SlotStat
 from app.main import create_app
 from app.repositories import slot_repository, venue_repository
 from app.services import booking_service, schedule_service
-from tests.integration.booking_helpers import add_booking, add_slots, add_user
+from tests.integration.booking_helpers import add_booking, add_slots, add_user, no_redis
 
 pytestmark = pytest.mark.integration
 
@@ -113,7 +113,7 @@ def test_an_expired_hold_is_replaced_by_exactly_one_of_many(
         with sessions() as session:
             try:
                 booking_service.create_hold(
-                    session, actors[index], slot_id=slot.id, idempotency_key="k"
+                    session, actors[index], *no_redis(), slot_id=slot.id, idempotency_key="k"
                 )
             except ConflictError:
                 return False
@@ -137,7 +137,7 @@ def test_simultaneous_first_use_of_one_key_creates_one_hold(
     def hold(_: int) -> booking_service.BookingDetails:
         with sessions() as session:
             return booking_service.create_hold(
-                session, actor, slot_id=slot.id, idempotency_key="same-key"
+                session, actor, *no_redis(), slot_id=slot.id, idempotency_key="same-key"
             )
 
     results = at_the_same_time(20, hold)
@@ -167,7 +167,11 @@ def test_holds_and_schedule_changes_never_lose_a_booked_slot(
                 return False
             try:
                 booking_service.create_hold(
-                    session, actors[index], slot_id=slots[index].id, idempotency_key="k"
+                    session,
+                    actors[index],
+                    *no_redis(),
+                    slot_id=slots[index].id,
+                    idempotency_key="k",
                 )
             except ConflictError:
                 return False

@@ -60,6 +60,18 @@ def get(db: Session, booking_id: UUID, *, lock: bool = False) -> Booking | None:
     return db.scalar(query)
 
 
+def lock_overdue_holds(db: Session, *, limit: int) -> Sequence[Booking]:
+    """Lock some overdue holds, leaving out those that another transaction is handling."""
+    return db.scalars(
+        select(Booking)
+        .where(Booking.status == BookingStatus.HELD, Booking.expires_at <= func.clock_timestamp())
+        .options(_WITH_PLACE)
+        .order_by(Booking.expires_at)
+        .limit(limit)
+        .with_for_update(of=Booking, skip_locked=True)
+    ).all()
+
+
 def list_of_user(
     db: Session, user_id: UUID, *, limit: int, offset: int
 ) -> tuple[Sequence[Booking], int]:

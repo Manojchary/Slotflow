@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 
-from app.api.deps import DbSession
+from app.api.deps import Cache, DbSession
 from app.api.v1.responses import BAD_INPUT, NOT_FOUND
 from app.domain.venues import timezone_names
 from app.infrastructure.models import Resource
@@ -52,14 +52,16 @@ def get_resource(resource_id: UUID, db: DbSession) -> Resource:
 def get_availability(
     resource_id: UUID,
     db: DbSession,
+    cache: Cache,
     date_from: Annotated[date | None, Query(description="Defaults to today.")] = None,
     date_to: Annotated[date | None, Query(description="Defaults to `date_from`.")] = None,
 ) -> AvailabilityResponse:
     """Slots that can be booked now. Both dates are included, in the venue's time zone.
 
+    The answer can be a few seconds old. Creating a hold always checks the current state.
     A request covers at most 31 days. Slots exist up to 30 days ahead.
     """
     availability = schedule_service.get_availability(
-        db, resource_id, date_from=date_from, date_to=date_to
+        db, cache, resource_id, date_from=date_from, date_to=date_to
     )
     return AvailabilityResponse.model_validate(availability)

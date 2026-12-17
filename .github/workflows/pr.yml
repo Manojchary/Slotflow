@@ -30,9 +30,16 @@ jobs:
         options: >-
           --health-cmd "pg_isready -h 127.0.0.1 -U slotflow"
           --health-interval 5s --health-timeout 3s --health-retries 12
+      redis:
+        image: redis:8.8-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 12
     env:
       APP_ENV: test
       DATABASE_URL: postgresql+psycopg://slotflow:ci-only@localhost:5432/slotflow
+      REDIS_URL: redis://localhost:6379/0
       JWT_SECRET: ci-only-signing-key-0123456789abcdef
     steps:
       - uses: actions/checkout@v7

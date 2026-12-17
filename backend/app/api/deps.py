@@ -1,4 +1,4 @@
-"""Request dependencies: settings, the database session, the current user and CSRF protection.
+"""Request dependencies: settings, database, Redis, the current user and CSRF protection.
 
 The access token lives in an HttpOnly cookie, so page scripts cannot read it. Browsers attach
 cookies by themselves, so requests that change something must also carry a custom header. Another
@@ -16,6 +16,8 @@ from app.core.security import InvalidTokenError, read_access_token
 from app.domain.access import ensure_role
 from app.domain.errors import AuthenticationError, PermissionDeniedError
 from app.domain.users import Actor, Role
+from app.infrastructure.availability_cache import AvailabilityCache
+from app.infrastructure.celery_app import ExpiryQueue
 from app.infrastructure.database import get_db
 from app.infrastructure.models import User
 from app.services import auth_service
@@ -33,6 +35,20 @@ def get_app_settings(request: Request) -> Settings:
 
 
 AppSettings = Annotated[Settings, Depends(get_app_settings)]
+
+
+def get_availability_cache(request: Request) -> AvailabilityCache:
+    cache: AvailabilityCache = request.app.state.availability_cache
+    return cache
+
+
+def get_expiry_queue(request: Request) -> ExpiryQueue:
+    queue: ExpiryQueue = request.app.state.expiry_queue
+    return queue
+
+
+Cache = Annotated[AvailabilityCache, Depends(get_availability_cache)]
+Queue = Annotated[ExpiryQueue, Depends(get_expiry_queue)]
 
 
 def require_csrf_header(

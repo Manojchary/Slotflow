@@ -33,7 +33,7 @@ The application is a modular monolith: one backend codebase, with the API and th
 - [x] Accounts and roles
 - [x] Venues, resources and availability
 - [x] Booking engine and concurrency tests
-- [ ] Caching and hold expiry
+- [x] Caching and hold expiry
 - [ ] Razorpay test payments
 - [ ] Complete frontend
 - [ ] Testing and hardening
@@ -109,12 +109,21 @@ These are API endpoints for now. All of them need a login, and the interactive A
 | `GET /api/v1/bookings/{id}` | One booking, for its customer, the venue's owner or an admin |
 | `POST /api/v1/bookings/{id}/cancel` | Cancel a confirmed booking before it starts |
 
-- A hold lasts 5 minutes, or until the slot starts if that is sooner. After that the slot is free again at once, even if nothing has updated the database row.
+- A hold lasts 5 minutes, or until the slot starts if that is sooner. After that someone else can hold the slot at once, even if nothing has updated the database row.
 - Sending the same key and slot again returns the original answer, including a refusal. Using a key for another slot returns 409.
 - If the schedule changes, booked slots stay and new slots are fitted around them.
 - The API works on as many requests at once as it has database connections (`DB_POOL_SIZE` plus `DB_MAX_OVERFLOW`). Further requests wait their turn.
 
 `tests/integration/test_booking_concurrency.py` sends 100 simultaneous requests for one slot to real PostgreSQL. Exactly one succeeds and 99 get a 409.
+
+## Caching and background work
+
+- **Availability cache.** The free slots of each resource and day are kept in Redis for 20 seconds (`AVAILABILITY_CACHE_SECONDS`). Holds, expiry, cancellation and schedule changes remove the affected days after they are saved. The list can therefore be a few seconds old, but creating a hold always checks PostgreSQL.
+- **Hold expiry.** Three things end an overdue hold: a task timed for the moment it ends, a sweep every 60 seconds, and the next person who tries to hold the slot. Any one of them is enough.
+- **Redis outage.** Booking and browsing continue from PostgreSQL. After a failure, the API leaves Redis alone for 5 seconds before it tries again.
+- **One scheduler.** Run as many workers as you like, but only one `scheduler`. Docker Compose refuses to start a second one.
+
+The worker and scheduler do not reload code by themselves. After changing it, run `docker compose restart worker scheduler`. To see what they do, run `docker compose logs -f worker scheduler`.
 
 ## Checks
 
@@ -155,7 +164,8 @@ Afterwards, rebuild with `docker compose up --build -d -V`. The `-V` option refr
 | `backend/app/domain` | Roles, access, opening hours and other business rules |
 | `backend/app/services` | Use cases and transactions |
 | `backend/app/repositories` | Database queries |
-| `backend/app/infrastructure` | Database connection and tables |
+| `backend/app/infrastructure` | Database connection and tables, Redis cache and Celery setup |
+| `backend/app/tasks` | Background tasks |
 | `backend/app/migrations` | Alembic migrations |
 | `backend/tests` | Unit and integration tests |
 | `frontend/src` | React application |

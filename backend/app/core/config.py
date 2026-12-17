@@ -35,7 +35,27 @@ class DatabaseSettings(BaseSettings):
         return value
 
 
-class Settings(DatabaseSettings):
+class RedisSettings(BaseSettings):
+    model_config = SettingsConfigDict(extra="ignore", hide_input_in_errors=True)
+
+    redis_url: SecretStr
+    # Redis is optional, so give up on it quickly.
+    redis_timeout_seconds: float = Field(default=0.5, gt=0, le=5)
+    availability_cache_seconds: int = Field(default=20, ge=1, le=60)
+
+    @field_validator("redis_url")
+    @classmethod
+    def require_redis(cls, value: SecretStr) -> SecretStr:
+        if not value.get_secret_value().startswith(("redis://", "rediss://")):
+            raise ValueError("REDIS_URL must start with redis:// or rediss://")
+        return value
+
+
+class WorkerSettings(DatabaseSettings, RedisSettings):
+    """What the worker and scheduler need. They never see the signing key either."""
+
+
+class Settings(WorkerSettings):
     """API settings. Required values have no default, so the API refuses to start without them."""
 
     app_env: Literal["local", "test", "deployed"] = "local"

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.domain.errors import InvalidInputError
 from app.domain.schedules import (
     BOOKING_WINDOW_DAYS,
+    FreeSlot,
     OpeningPeriod,
     SlotTime,
     ensure_valid_week,
@@ -20,7 +21,8 @@ from app.domain.schedules import (
 )
 from app.domain.users import Actor
 from app.domain.venues import Status
-from app.infrastructure.models import OpeningHours, Resource, Slot, SlotStatus
+from app.infrastructure.availability_cache import AvailabilityCache
+from app.infrastructure.models import OpeningHours, Resource, SlotStatus
 from app.repositories import booking_repository, slot_repository, venue_repository
 from app.services import venue_service
 
@@ -34,11 +36,15 @@ class Availability:
     timezone: str
     date_from: date
     date_to: date
-    slots: Sequence[Slot]
+    slots: Sequence[FreeSlot]
 
 
 def set_opening_hours(
-    db: Session, actor: Actor, resource_id: UUID, periods: Collection[OpeningPeriod]
+    db: Session,
+    actor: Actor,
+    cache: AvailabilityCache,
+    resource_id: UUID,
+    periods: Collection[OpeningPeriod],
 ) -> Resource:
     """Replace the whole week, and bring the slots in line with it."""
     ensure_valid_week(periods)
@@ -50,8 +56,10 @@ def set_opening_hours(
         OpeningHours(weekday=period.weekday, opens_at=period.opens_at, closes_at=period.closes_at)
         for period in sorted(periods, key=lambda period: (period.weekday, period.opens_at))
     )
-    update_slots(db, resource, slot_repository.database_now(db))
+    now = slot_repository.database_now(db)
+    update_slots(db, resource, now)
     db.commit()
+    _forget_availability(cache, resource, now)
     logger.info("Opening hours of resource %s changed by user %s", resource.id, actor.id)
     return resource
 
@@ -59,6 +67,7 @@ def set_opening_hours(
 def update_resource(
     db: Session,
     actor: Actor,
+    cache: AvailabilityCache,
     resource_id: UUID,
     details: venue_service.ResourceDetails,
     *,
@@ -72,9 +81,12 @@ def update_resource(
     resource.capacity = details.capacity
     resource.price_paise = details.price_paise
     resource.status = status
+    now = slot_repository.database_now(db)
     if duration_changed:
-        update_slots(db, resource, slot_repository.database_now(db))
+        update_slots(db, resource, now)
     db.commit()
+    if duration_changed:
+        _forget_availability(cache, resource, now)
     logger.info("Resource %s updated by user %s", resource.id, actor.id)
     return resource
 
@@ -128,12 +140,22 @@ def update_slots(db: Session, resource: Resource, now: datetime) -> None:
 
 
 def get_availability(
-    db: Session, resource_id: UUID, *, date_from: date | None, date_to: date | None
+    db: Session,
+    cache: AvailabilityCache,
+    resource_id: UUID,
+    *,
+    date_from: date | None,
+    date_to: date | None,
 ) -> Availability:
-    """Bookable slots between two dates (inclusive) in the venue's time zone."""
+    """Bookable slots between two dates (inclusive) in the venue's time zone.
+
+    The resource itself is always read from PostgreSQL, so hiding it works at once. The slots may
+    come from the cache.
+    """
     resource = venue_service.get_public_resource(db, resource_id)
     timezone = resource.venue.timezone
-    today = local_date(slot_repository.database_now(db), timezone)
+    now = slot_repository.database_now(db)
+    today = local_date(now, timezone)
     last_day = today + timedelta(days=BOOKING_WINDOW_DAYS)
 
     first = date_from or today
@@ -145,20 +167,52 @@ def get_availability(
             "invalid_date_range", f"Choose at most {MAX_RANGE_DAYS} days at a time."
         )
 
-    _extend_slots(db, resource, last_day)
-    slots: Sequence[Slot] = []
+    _extend_slots(db, cache, resource, last_day)
+    slots: list[FreeSlot] = []
     # Staying inside the booking window also keeps the date arithmetic within range.
     if first <= last_day and last >= today:
-        slots = slot_repository.list_bookable(
-            db,
-            resource.id,
-            start=start_of_day(max(first, today), timezone),
-            end=start_of_day(min(last, last_day) + timedelta(days=1), timezone),
-        )
+        days = _days(max(first, today), min(last, last_day))
+        by_day = cache.get(resource.id, days)
+        missing = [day for day in days if day not in by_day]
+        if missing:
+            fresh = _read_free_slots(db, resource, missing[0], missing[-1])
+            cache.put(resource.id, fresh)
+            by_day |= fresh
+        # A cached slot may have started since it was stored.
+        slots = [slot for day in days for slot in by_day[day] if slot.starts_at > now]
     return Availability(timezone=timezone, date_from=first, date_to=last, slots=slots)
 
 
-def _extend_slots(db: Session, resource: Resource, last_day: date) -> None:
+def _read_free_slots(
+    db: Session, resource: Resource, first: date, last: date
+) -> dict[date, list[FreeSlot]]:
+    timezone = resource.venue.timezone
+    by_day: dict[date, list[FreeSlot]] = {day: [] for day in _days(first, last)}
+    for slot in slot_repository.list_bookable(
+        db,
+        resource.id,
+        start=start_of_day(first, timezone),
+        end=start_of_day(last + timedelta(days=1), timezone),
+    ):
+        by_day[local_date(slot.starts_at, timezone)].append(
+            FreeSlot(slot.id, slot.starts_at, slot.ends_at)
+        )
+    return by_day
+
+
+def _days(first: date, last: date) -> list[date]:
+    return [first + timedelta(days=offset) for offset in range((last - first).days + 1)]
+
+
+def _forget_availability(cache: AvailabilityCache, resource: Resource, now: datetime) -> None:
+    """Drop the whole booking window, because a schedule change can affect every day of it."""
+    today = local_date(now, resource.venue.timezone)
+    cache.forget(resource.id, _days(today, today + timedelta(days=BOOKING_WINDOW_DAYS)))
+
+
+def _extend_slots(
+    db: Session, cache: AvailabilityCache, resource: Resource, last_day: date
+) -> None:
     """Create the slots for days that have newly entered the booking window.
 
     This writes at most once per resource per day, so it needs no scheduler.
@@ -172,6 +226,10 @@ def _extend_slots(db: Session, resource: Resource, last_day: date) -> None:
         return
     venue_repository.get_resource(db, resource.id, lock=True)
     # Another request may have done the work while this one waited for the lock.
-    if not is_current():
-        update_slots(db, resource, slot_repository.database_now(db))
+    if is_current():
+        db.commit()
+        return
+    now = slot_repository.database_now(db)
+    update_slots(db, resource, now)
     db.commit()
+    _forget_availability(cache, resource, now)

@@ -1,6 +1,24 @@
 # Local development only. Every port is published on 127.0.0.1, not on the network.
 name: slotflow
 
+# The worker and scheduler run the same code as the API, with a different command.
+x-background: &background
+  build:
+    context: ./backend
+    target: dev
+  # Celery can stop with an error when it loses Redis.
+  restart: on-failure
+  environment:
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    REDIS_URL: redis://redis:6379/0
+  volumes:
+    - ./backend:/srv
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
 services:
   db:
     image: postgres:18-alpine
@@ -37,6 +55,9 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       JWT_SECRET: ${JWT_SECRET:?Add JWT_SECRET to .env, see .env.example}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      REDIS_URL: redis://redis:6379/0
+      # Looking up the name of a stopped container takes 8 seconds by default.
+      RES_OPTIONS: "timeout:1 attempts:1"
       # File events do not cross from a Windows folder into a container, so poll.
       WATCHFILES_FORCE_POLLING: "true"
     ports:
@@ -56,6 +77,22 @@ services:
       timeout: 5s
       retries: 6
       start_period: 15s
+
+  worker:
+    <<: *background
+    command: celery -A app.worker worker --loglevel INFO --concurrency 2 --without-gossip --without-mingle
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.worker inspect ping --timeout 5 -d celery@$$HOSTNAME"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 20s
+
+  scheduler:
+    <<: *background
+    # A fixed name makes Docker refuse a second copy, because only one scheduler may run.
+    container_name: slotflow-scheduler
+    command: celery -A app.worker beat --loglevel INFO --schedule /tmp/celerybeat-schedule --pidfile=
 
   frontend:
     build:

@@ -6,6 +6,7 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
     "alembic>=1.20,<2",
     "argon2-cffi>=25.1,<26",
+    "celery[redis]>=5.5,<6",
     "fastapi>=0.168,<0.169",
     "psycopg[binary]>=3.3,<4",
     "pydantic[email]>=2.14,<3",
@@ -47,3 +48,12 @@ python_version = "3.13"
 strict = true
 plugins = ["pydantic.mypy"]
 packages = ["app", "tests"]
+
+# Celery and Kombu are published without type information.
+[[tool.mypy.overrides]]
+module = ["celery.*", "kombu.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["app.tasks.*"]
+disallow_untyped_decorators = false

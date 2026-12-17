@@ -7,6 +7,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from itertools import pairwise
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from app.domain.errors import InvalidInputError
@@ -32,6 +33,15 @@ class SlotTime:
 
     def overlaps(self, other: "SlotTime") -> bool:
         return self.starts_at < other.ends_at and other.starts_at < self.ends_at
+
+
+@dataclass(frozen=True, slots=True)
+class FreeSlot:
+    """A slot that a customer can book."""
+
+    id: UUID
+    starts_at: datetime
+    ends_at: datetime
 
 
 def ensure_valid_week(periods: Iterable[OpeningPeriod]) -> None:

@@ -20,8 +20,11 @@ from app.domain.bookings import (
     hold_expiry,
 )
 from app.domain.errors import ConflictError, NotFoundError
+from app.domain.schedules import local_date
 from app.domain.users import Actor
 from app.domain.venues import Status
+from app.infrastructure.availability_cache import AvailabilityCache
+from app.infrastructure.celery_app import ExpiryQueue
 from app.infrastructure.database import violated_constraint
 from app.infrastructure.models import Booking, IdempotencyRecord, IdempotencyStatus, SlotStatus
 from app.repositories import booking_repository, idempotency_repository, slot_repository
@@ -54,9 +57,15 @@ _stored_details = TypeAdapter(BookingDetails)
 
 
 def create_hold(
-    db: Session, actor: Actor, *, slot_id: UUID, idempotency_key: str
+    db: Session,
+    actor: Actor,
+    cache: AvailabilityCache,
+    queue: ExpiryQueue,
+    *,
+    slot_id: UUID,
+    idempotency_key: str,
 ) -> BookingDetails:
-    """Reserve a slot for a few minutes. Everything here is one PostgreSQL transaction.
+    """Reserve a slot for a few minutes. The whole decision is one PostgreSQL transaction.
 
     The outcome is stored with the key, whether the slot was held or refused. Other failures roll
     everything back, so the same key can be tried again.
@@ -80,6 +89,8 @@ def create_hold(
     record.status = IdempotencyStatus.SUCCEEDED
     record.response_body = _stored_details.dump_python(details, mode="json")
     db.commit()
+    _forget_availability(cache, details)
+    queue.expire_at(booking.id, booking.expires_at)
     logger.info("Slot %s held by user %s as booking %s", slot_id, actor.id, booking.id)
     return details
 
@@ -158,7 +169,9 @@ def get_booking(db: Session, actor: Actor, booking_id: UUID) -> BookingDetails:
     return _describe(booking, _status_at(booking, slot_repository.database_now(db)))
 
 
-def cancel_booking(db: Session, actor: Actor, booking_id: UUID) -> BookingDetails:
+def cancel_booking(
+    db: Session, actor: Actor, cache: AvailabilityCache, booking_id: UUID
+) -> BookingDetails:
     """Cancel a confirmed booking that has not started. This does not refund anything."""
     booking = _existing(booking_repository.get(db, booking_id, lock=True))
     ensure_can_cancel_booking(actor, customer_id=booking.user_id)
@@ -166,8 +179,14 @@ def cancel_booking(db: Session, actor: Actor, booking_id: UUID) -> BookingDetail
     ensure_can_cancel_now(_status_at(booking, now), booking.slot.starts_at, now)
     booking.status = BookingStatus.CANCELLED
     db.commit()
+    details = _describe(booking, booking.status)
+    _forget_availability(cache, details)
     logger.info("Booking %s cancelled by user %s", booking.id, actor.id)
-    return _describe(booking, booking.status)
+    return details
+
+
+def _forget_availability(cache: AvailabilityCache, booking: BookingDetails) -> None:
+    cache.forget(booking.resource_id, [local_date(booking.starts_at, booking.timezone)])
 
 
 def _existing(booking: Booking | None) -> Booking:

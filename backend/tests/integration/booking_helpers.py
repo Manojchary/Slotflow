@@ -7,9 +7,19 @@ from sqlalchemy.orm import Session
 
 from app.domain.bookings import BookingStatus
 from app.domain.users import Actor, Role
+from app.infrastructure.availability_cache import AvailabilityCache
+from app.infrastructure.celery_app import ExpiryQueue
 from app.infrastructure.models import Booking, Resource, Slot, User, Venue
+from app.infrastructure.redis import RedisGuard
+from tests.settings import make_settings
 
 PRICE = 50_000
+
+
+def no_redis() -> tuple[AvailabilityCache, ExpiryQueue]:
+    """Redis is down in most booking tests, which shows that bookings do not need it."""
+    settings, guard = make_settings(), RedisGuard()
+    return AvailabilityCache(settings, guard), ExpiryQueue(settings, guard)
 
 
 def add_user(db: Session, name: str, role: Role = Role.CUSTOMER) -> Actor:

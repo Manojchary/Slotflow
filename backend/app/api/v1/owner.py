@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, status
 
-from app.api.deps import CurrentActor, DbSession
+from app.api.deps import Cache, CurrentActor, DbSession
 from app.api.v1.responses import BAD_INPUT, NOT_FOUND, OWNER_ONLY
 from app.infrastructure.models import Resource, Venue
 from app.schemas.common import Page, Pagination
@@ -82,11 +82,11 @@ def get_managed_resource(resource_id: UUID, db: DbSession, actor: CurrentActor) 
     "/owner/resources/{resource_id}", response_model=OwnerResourceDetail, responses=NOT_FOUND
 )
 def update_resource(
-    resource_id: UUID, payload: ResourceUpdate, db: DbSession, actor: CurrentActor
+    resource_id: UUID, payload: ResourceUpdate, db: DbSession, actor: CurrentActor, cache: Cache
 ) -> Resource:
     """Changing the duration replaces the resource's future slots."""
     return schedule_service.update_resource(
-        db, actor, resource_id, payload.details(), status=payload.status
+        db, actor, cache, resource_id, payload.details(), status=payload.status
     )
 
 
@@ -96,7 +96,11 @@ def update_resource(
     responses=NOT_FOUND,
 )
 def set_opening_hours(
-    resource_id: UUID, payload: OpeningHoursUpdate, db: DbSession, actor: CurrentActor
+    resource_id: UUID,
+    payload: OpeningHoursUpdate,
+    db: DbSession,
+    actor: CurrentActor,
+    cache: Cache,
 ) -> Resource:
     """Replace the whole week. An empty list closes the resource."""
-    return schedule_service.set_opening_hours(db, actor, resource_id, payload.to_domain())
+    return schedule_service.set_opening_hours(db, actor, cache, resource_id, payload.to_domain())
