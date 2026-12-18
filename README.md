@@ -37,7 +37,8 @@ The application is a modular monolith: one backend codebase, with the API and th
 - [x] Razorpay test payments
 - [x] Complete frontend
 - [x] Testing and hardening
-- [ ] AWS infrastructure and deployment
+- [x] AWS infrastructure as code (nothing created yet)
+- [ ] AWS deployment
 - [ ] CI/CD and monitoring
 
 ## Local setup
@@ -187,7 +188,7 @@ The worker and scheduler do not reload code by themselves. After changing it, ru
 | Old data | Idempotency records are deleted after 7 days |
 | Shutdown | On `SIGTERM`, running requests get 20 seconds to finish, and the worker finishes its current tasks |
 | Changing the signing key | Set `JWT_PREVIOUS_SECRET` to the old key for an hour, so that nobody is logged out |
-| Behind a load balancer | Set `FORWARDED_ALLOW_IPS` to its network. Otherwise all customers share one limit. |
+| Behind a proxy | Set `CLIENT_ADDRESS_HEADER` to the header with the customer's address, such as `CloudFront-Viewer-Address`. Otherwise all customers share one limit. Only do this when nobody can reach the API without the proxy. |
 
 ### The deployable image
 
@@ -207,6 +208,64 @@ scripts/check-runtime.sh
 ```
 
 This also sends 100 simultaneous requests for one slot over HTTP, five times, and stops the API while a request is running.
+
+## AWS setup
+
+`infra/` describes the whole deployment in Terraform. **Nothing has been created yet.**
+
+```mermaid
+flowchart TB
+  browser([Browser])
+  razorpay([Razorpay, test mode])
+  github([GitHub Actions])
+  subgraph aws [AWS account, one region]
+    cf[CloudFront]
+    s3[(S3 website files, private)]
+    services[ECR images, Secrets Manager, CloudWatch]
+    subgraph vpc [VPC 10.20.0.0/16, two zones]
+      subgraph public [Public subnets]
+        alb[Load balancer]
+        nat[NAT gateway, zone a]
+      end
+      subgraph app [App subnets, no public addresses]
+        api[API task]
+        worker[Worker and scheduler task]
+      end
+      subgraph data [Data subnets, no internet route]
+        db[(PostgreSQL 18)]
+        redis[(Redis 7.1)]
+      end
+    end
+  end
+  browser -- HTTPS --> cf
+  razorpay -- webhook --> cf
+  cf -- "/api/*" --> alb
+  cf -- everything else --> s3
+  alb -- 8000 --> api
+  api -- 5432 --> db
+  api -- 6379 --> redis
+  worker -- 5432 --> db
+  worker -- 6379 --> redis
+  api -- 443 --> nat
+  worker -- 443 --> nat
+  nat --> razorpay
+  nat --> services
+  github -- short-lived login --> services
+```
+
+- **One address.** CloudFront serves the website from a private bucket and passes `/api/*` to the load balancer, so the login cookie works without CORS. The load balancer refuses everyone except this site's CloudFront.
+- **Private data.** Tasks, PostgreSQL and Redis have no public addresses. The data subnets have no route to the internet.
+- **Passwords.** Terraform generates them into Secrets Manager without keeping them in its state. The running app has no AWS permissions at all, and the worker cannot read the login signing key or the Razorpay keys.
+- **Deployments.** GitHub Actions gets a short-lived login, only for this repository's `production` environment.
+- **Small on purpose.** One API task, one worker task, and one copy of the database, Redis and the NAT gateway. If their zone or one of them fails, the site is down until it recovers. This is not a highly available setup.
+- **It costs money all the time once created,** mostly for the NAT gateway, load balancer, database, Redis, tasks and public addresses.
+
+Check it without an AWS account. This never creates anything:
+
+```
+docker run --rm -v "${PWD}:/w" -w /w/infra hashicorp/terraform:1.17.3 init -backend=false
+docker run --rm -v "${PWD}:/w" -w /w/infra hashicorp/terraform:1.17.3 test
+```
 
 ## Performance
 
@@ -284,4 +343,5 @@ Afterwards, rebuild with `docker compose up --build -d -V`. The `-V` option refr
 | `backend/tests` | Unit and integration tests |
 | `frontend/src` | React application |
 | `frontend/e2e` | Browser tests |
+| `infra` | AWS setup in Terraform |
 | `scripts` | Check of the deployable image, and load test |

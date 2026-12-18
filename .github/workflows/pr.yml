@@ -92,6 +92,24 @@ jobs:
           name: browser-test-results
           path: test-results
 
+  # Checks the AWS setup without an AWS account, and never applies it.
+  infrastructure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TERRAFORM: docker run --rm -v ${{ github.workspace }}:/w -w /w/infra hashicorp/terraform:1.17.3
+    steps:
+      - uses: actions/checkout@v7
+      - run: $TERRAFORM fmt -check -recursive
+      - run: $TERRAFORM init -backend=false -lockfile=readonly
+      - run: $TERRAFORM validate
+      - run: $TERRAFORM test
+      - name: Scan the setup for unsafe settings
+        run: >-
+          docker run --rm -v ${{ github.workspace }}:/w
+          aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+          config --quiet --severity MEDIUM,HIGH,CRITICAL --exit-code 1 --skip-dirs tests --ignorefile /w/infra/.trivyignore.yaml /w/infra
+
   images:
     runs-on: ubuntu-latest
     timeout-minutes: 20

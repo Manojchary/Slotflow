@@ -1,0 +1,20 @@
+# Findings of the security scan that are accepted, and why.
+misconfigurations:
+  - id: AWS-0053
+    statement: The load balancer is the public entry on purpose. It only accepts CloudFront, and only with a secret header.
+  - id: AWS-0104
+    statement: The app calls Razorpay, whose addresses can change, so HTTPS may go anywhere.
+  - id: AWS-0095
+    statement: CloudWatch cannot publish to a topic that uses the free AWS key. Alarms contain no customer data.
+  - id: AWS-0176
+    statement: The app logs in to PostgreSQL with a generated password from Secrets Manager.
+  - id: AWS-0178
+    statement: Network logs cost money. Turn them on when there is something to investigate.
+  - id: AWS-0010
+    statement: Access logs would contain customers' addresses and cost money. The app has its own request log.
+  - id: AWS-0011
+    statement: AWS WAF has a monthly price. The app limits logins, registrations and holds itself.
+  - id: AWS-0013
+    statement: AWS fixes this setting for CloudFront's own address. With a domain, TLS 1.2 is required.
+  - id: AWS-0132
+    statement: The bucket holds only the public website, encrypted with Amazon's key.

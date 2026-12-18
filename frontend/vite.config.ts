@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
@@ -12,7 +13,14 @@ export default defineConfig({
     watch: { usePolling: process.env.VITE_USE_POLLING === 'true' },
   },
   // The production build, served for browser tests. It uses the same proxy.
-  preview: { port: 5173, strictPort: true },
+  preview: {
+    port: 5173,
+    strictPort: true,
+    // The same rules that CloudFront sends, so that browser tests notice if they block something.
+    headers: {
+      'Content-Security-Policy': readFileSync('content-security-policy.txt', 'utf8').trim(),
+    },
+  },
   test: {
     include: ['src/**/*.test.{ts,tsx}'],
     environment: 'jsdom',

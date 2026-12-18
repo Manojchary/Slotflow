@@ -38,5 +38,7 @@ USER app
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+# Keep idle connections longer than the load balancer does (60 seconds). Otherwise it can send a
+# request on one that is just being closed, and the customer gets an error.
 # After SIGTERM, running requests get 20 seconds to finish. ECS waits 30 before it kills.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--timeout-graceful-shutdown", "20"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--timeout-keep-alive", "75", "--timeout-graceful-shutdown", "20"]

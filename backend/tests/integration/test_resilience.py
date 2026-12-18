@@ -1,6 +1,7 @@
 """A slow or missing database, old records, and following one request through the logs."""
 
 import json
+import ssl
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -91,6 +92,13 @@ def test_only_old_idempotency_records_are_deleted(
 
     clean_up()
     assert set(db.scalars(select(IdempotencyRecord.key))) == {"new", "recent"}
+
+
+@pytest.mark.parametrize("url", ["redis://cache:6379/0", "rediss://cache:6379/0"])
+def test_encrypted_redis_must_prove_who_it_is(settings: Settings, url: str) -> None:
+    celery = build_celery(settings.model_copy(update={"redis_url": SecretStr(url)}))
+    expected = {"ssl_cert_reqs": ssl.CERT_REQUIRED} if url.startswith("rediss") else None
+    assert celery.conf.broker_use_ssl == expected
 
 
 def test_the_scheduler_knows_every_regular_task(settings: Settings) -> None:

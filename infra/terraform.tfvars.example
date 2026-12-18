@@ -1,0 +1,12 @@
+# Copy to terraform.tfvars, which Git ignores, and fill in your own decisions.
+account_id = "000000000000"
+region     = "choose-a-region"
+
+# With your own domain in Route 53, for example "slotflow.example.com" and "Z0123456789ABC".
+domain_name    = null
+hosted_zone_id = null
+
+# alarm_email = "you@example.com"
+
+# Leave this out for the first apply. Afterwards, the commit whose image was pushed.
+# image_tag = "0000000000000000000000000000000000000000"

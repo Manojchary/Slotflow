@@ -19,7 +19,7 @@ from app.infrastructure.rate_limiter import Limit, RateLimiter
 from app.infrastructure.redis import RedisGuard
 from app.main import create_app
 from tests.integration.booking_helpers import add_slots, add_user
-from tests.integration.test_auth import login, register
+from tests.integration.test_auth import PASSWORD, login, register
 
 pytestmark = pytest.mark.integration
 
@@ -64,6 +64,32 @@ def test_trying_many_accounts_is_stopped(
     monkeypatch.setattr(rate_limits, "LOGIN_FROM_ADDRESS", Limit("test", 3, 60))
     answers = [login(limited_client, email=f"person{n}@example.com") for n in range(4)]
     assert [answer.status_code for answer in answers] == [401, 401, 401, 429]
+
+
+@pytest.mark.parametrize(
+    ("header", "answers"),
+    [
+        pytest.param("CloudFront-Viewer-Address", [201, 201, 201, 429], id="trusted"),
+        pytest.param(None, [201, 429, 429, 429], id="ignored unless configured"),
+    ],
+)
+def test_customers_behind_a_proxy_are_told_apart(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, header: str | None, answers: list[int]
+) -> None:
+    monkeypatch.setattr(rate_limits, "REGISTER_FROM_ADDRESS", Limit("test", 1, 60))
+    app = create_app(settings.model_copy(update={"client_address_header": header}))
+    # The last two customers share one IPv6 network.
+    addresses = ["198.51.100.7:50123", "198.51.100.8:50123", "2001:db8::1:443", "2001:db8::2:80"]
+    with TestClient(app, headers={CSRF_HEADER: "1"}) as client:
+        received = [
+            client.post(
+                "/api/v1/auth/register",
+                json={"email": f"person{number}@example.com", "password": PASSWORD},
+                headers={"CloudFront-Viewer-Address": address},
+            ).status_code
+            for number, address in enumerate(addresses)
+        ]
+    assert received == answers
 
 
 def test_mass_registration_is_stopped(

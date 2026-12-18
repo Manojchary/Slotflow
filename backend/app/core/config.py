@@ -69,6 +69,9 @@ class Settings(WorkerSettings):
     jwt_secret: SecretStr = Field(min_length=32)
     # Set this to the old key while changing `jwt_secret`, so that nobody is logged out.
     jwt_previous_secret: SecretStr | None = Field(default=None, min_length=32)
+    # A header with the customer's address, for the login limits. Set it only when nobody can reach
+    # the API except through the proxy that writes this header.
+    client_address_header: str | None = None
     access_token_minutes: int = Field(default=60, ge=5, le=240)
 
     # Payments stay off until these are set. An empty value counts as not set.

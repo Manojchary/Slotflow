@@ -1,6 +1,7 @@
 """Celery configuration, shared by the API (which only sends tasks), worker and scheduler."""
 
 from datetime import datetime, timedelta
+from ssl import CERT_REQUIRED
 from uuid import UUID
 
 from celery import Celery
@@ -17,8 +18,11 @@ CLEAN_UP_INTERVAL = timedelta(hours=1)
 
 
 def build_celery(settings: RedisSettings) -> Celery:
-    celery = Celery("slotflow", broker=settings.redis_url.get_secret_value())
+    url = settings.redis_url.get_secret_value()
+    celery = Celery("slotflow", broker=url)
     celery.conf.update(
+        # Without this, Celery encrypts but accepts any server.
+        broker_use_ssl={"ssl_cert_reqs": CERT_REQUIRED} if url.startswith("rediss://") else None,
         task_default_queue="slotflow",
         # PostgreSQL holds every outcome, so there is nothing to keep in Redis.
         task_ignore_result=True,

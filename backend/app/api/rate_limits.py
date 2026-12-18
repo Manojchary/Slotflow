@@ -43,8 +43,12 @@ def _count(limiter: RateLimiter, limit: Limit, subject: str) -> None:
 
 
 def _client_address(request: Request) -> str:
-    """The caller's address. Behind a load balancer, set FORWARDED_ALLOW_IPS for Uvicorn."""
+    """The customer's address. Behind a proxy, set CLIENT_ADDRESS_HEADER."""
     host = request.client.host if request.client else "unknown"
+    header = request.app.state.settings.client_address_header
+    if header and header in request.headers:
+        # CloudFront writes the address and the port, such as 198.51.100.7:50123.
+        host = request.headers[header].rpartition(":")[0]
     try:
         address = ip_address(host)
     except ValueError:
