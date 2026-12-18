@@ -11,7 +11,10 @@ export default defineConfig({
     // File events do not cross from a Windows folder into a container, so poll there.
     watch: { usePolling: process.env.VITE_USE_POLLING === 'true' },
   },
+  // The production build, served for browser tests. It uses the same proxy.
+  preview: { port: 5173, strictPort: true },
   test: {
+    include: ['src/**/*.test.{ts,tsx}'],
     environment: 'jsdom',
     setupFiles: './src/test-setup.ts',
   },

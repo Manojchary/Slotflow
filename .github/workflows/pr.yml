@@ -74,6 +74,23 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose -f docker-compose.e2e.yml build
+      - run: docker compose -f docker-compose.e2e.yml run --name e2e playwright
+      - if: failure()
+        run: docker compose -f docker-compose.e2e.yml logs api frontend
+      - if: failure()
+        run: docker cp e2e:/srv/test-results test-results
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-test-results
+          path: test-results
+
   images:
     runs-on: ubuntu-latest
     timeout-minutes: 20

@@ -23,10 +23,12 @@ export function useSession() {
   })
 }
 
-/** Switch to another user, or to nobody, and forget the previous owner's private data. */
+/** Switch to another user, or to nobody, and forget the previous user's private data. */
 export function changeUser(queryClient: QueryClient, user: User | null) {
   queryClient.setQueryData(sessionKey, user)
-  queryClient.removeQueries({ queryKey: ['owner'] })
+  for (const name of ['owner', 'admin', 'bookings', 'booking', 'payment']) {
+    queryClient.removeQueries({ queryKey: [name] })
+  }
 }
 
 export function useLogout() {
@@ -37,6 +39,10 @@ export function useLogout() {
       changeUser(queryClient, null)
     },
   })
+}
+
+export function isAdmin(user: User | null | undefined): boolean {
+  return user?.role === 'admin'
 }
 
 export function canManageVenues(user: User | null | undefined): boolean {

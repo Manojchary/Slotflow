@@ -2,7 +2,7 @@
 
 A concurrency-safe slot booking platform. Customers find a venue resource, hold a time slot while they pay, and manage their bookings. Venue owners manage their own venues and resources.
 
-> **Status:** owners can set up venues and opening hours, and customers can browse available times. The API can hold a slot, take a Razorpay test payment, list bookings and cancel them, but there are no booking or payment screens yet. The design below describes the intended product.
+> **Status:** the application works end to end on a local computer: customers can find a venue, hold a time, pay in Razorpay test mode and cancel, owners manage their venues, and administrators have an overview. It is not deployed yet. The design below describes the intended product.
 
 ## Design goals
 
@@ -34,8 +34,8 @@ The application is a modular monolith: one backend codebase, with the API and th
 - [x] Venues, resources and availability
 - [x] Booking engine and concurrency tests
 - [x] Caching and hold expiry
-- [x] Razorpay test payments (backend)
-- [ ] Complete frontend
+- [x] Razorpay test payments
+- [x] Complete frontend
 - [ ] Testing and hardening
 - [ ] AWS infrastructure and deployment
 - [ ] CI/CD and monitoring
@@ -98,9 +98,26 @@ After logging in, a venue owner opens **Your venues**, adds a venue, adds someth
 - Prices are whole numbers of paise. Capacity is only information, because one booking takes the whole slot.
 - Venues and resources are hidden instead of deleted, so booking records stay intact.
 
+On the venue's page, owners also see its upcoming and past bookings.
+
+## Pages
+
+| Address | For |
+|---|---|
+| `/`, `/venues/:venueId`, `/resources/:resourceId` | Everyone. Holding a time needs a login. |
+| `/login`, `/register` | Everyone |
+| `/checkout/:bookingId`, `/my-bookings` | The customer who made the booking |
+| `/owner/dashboard` and the pages below it | Owners, for their own venues, and administrators |
+| `/admin` | Administrators: users, all venues, and payments that need a person |
+
+- The frontend hides what a user cannot do, but only the API enforces it.
+- Free times refresh every 30 seconds while the page is visible.
+- Each attempt to hold a time has its own idempotency key. After a lost answer, trying again repeats that attempt, so it cannot create two holds.
+- The checkout page shows "confirmed" only when the server says so, after Razorpay's webhook.
+
 ## Bookings
 
-These are API endpoints for now. All of them need a login, and the interactive API docs describe them in full.
+The pages use these API endpoints. All of them need a login, and the interactive API docs describe them in full.
 
 | Endpoint | Purpose |
 |---|---|
@@ -142,7 +159,7 @@ Then run `docker compose up -d`. In the Dashboard, in test mode:
 - **Late payments.** A payment that arrives after the hold ended never confirms the booking or takes the slot. It is recorded as `needs_review`, and so is a payment with a different amount.
 - **Refunds are manual.** The app never refunds by itself, also not when a paid booking is cancelled. Use the Razorpay Dashboard.
 
-To list the payments that a person has to look at:
+Administrators see the payments that a person has to look at under `/admin`. The same list from the command line:
 
 ```
 docker compose exec db psql -U slotflow -d slotflow -c "SELECT received_at, outcome, provider_payment_id, provider_order_id, amount_paise FROM payment_events WHERE outcome IN ('late_payment', 'amount_mismatch', 'booking_mismatch', 'extra_payment', 'unknown_order') ORDER BY received_at"
@@ -174,6 +191,13 @@ docker compose exec frontend npm test
 docker compose exec frontend npm run build
 ```
 
+Browser tests run the whole application in separate containers with an empty database and a stand-in for Razorpay. They cover booking, payment, roles, page reloads, keyboard use, accessibility rules, and widths of 375, 768 and 1440 pixels. The first run downloads the browsers, which is large.
+
+```
+docker compose -f docker-compose.e2e.yml run --build --rm playwright
+docker compose -f docker-compose.e2e.yml down
+```
+
 GitHub Actions runs the same checks on every `phase-*` branch and pull request.
 
 ## Updating dependencies
@@ -203,3 +227,4 @@ Afterwards, rebuild with `docker compose up --build -d -V`. The `-V` option refr
 | `backend/app/migrations` | Alembic migrations |
 | `backend/tests` | Unit and integration tests |
 | `frontend/src` | React application |
+| `frontend/e2e` | Browser tests |

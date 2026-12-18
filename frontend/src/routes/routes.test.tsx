@@ -92,6 +92,7 @@ describe('browsing', () => {
     renderAt('/resources/r1')
     const slot = await screen.findByText(/9:00.*10:00/)
     expect(slot).toHaveTextContent(/am/i)
+    expect(screen.queryByRole('button', { name: 'Hold this time' })).not.toBeInTheDocument()
     expect(screen.getByText(/₹499\.50 for 60 minutes/)).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Next day' }))
@@ -163,6 +164,7 @@ describe('venue management', () => {
     const received: unknown[] = []
     serve(owner, {
       'GET /owner/venues/v1': { status: 200, body: { venue, resources: [] } },
+      'GET /owner/venues/v1/bookings': { status: 200, body: { items: [], total: 0 } },
       'POST /venues/v1/resources': (body) => {
         received.push(body)
         return failure(422, 'invalid_input', 'Some values are not valid.', [

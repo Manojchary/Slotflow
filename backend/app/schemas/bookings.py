@@ -30,3 +30,9 @@ class BookingResponse(BaseModel):
     venue_id: UUID
     venue_name: str
     timezone: str
+
+
+class VenueBookingResponse(BookingResponse):
+    """What the venue sees. The email lets the owner recognise or contact the customer."""
+
+    customer_email: str

@@ -24,9 +24,14 @@ function isErrorBody(body: unknown): body is ErrorBody {
   return typeof body === 'object' && body !== null && 'error' in body
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  extraHeaders?: Record<string, string>,
+): Promise<T> {
   // The server requires this header on changes. Other websites cannot send it.
-  const headers: Record<string, string> = { 'X-SlotFlow-Request': '1' }
+  const headers: Record<string, string> = { 'X-SlotFlow-Request': '1', ...extraHeaders }
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json'
   }
@@ -54,6 +59,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 export const api = {
   get: <T>(path: string) => request<T>('GET', path),
-  post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
+  post: <T>(path: string, body?: unknown, headers?: Record<string, string>) =>
+    request<T>('POST', path, body, headers),
   put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
 }

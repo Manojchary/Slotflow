@@ -5,10 +5,10 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, and_, func, or_, select, update
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, contains_eager, joinedload
 
 from app.domain.bookings import BookingStatus
-from app.infrastructure.models import Booking, Resource, Slot
+from app.infrastructure.models import Booking, Resource, Slot, User
 
 
 def is_active() -> ColumnElement[bool]:
@@ -86,3 +86,40 @@ def list_of_user(
     )
     total = db.scalar(select(func.count()).select_from(Booking).where(Booking.user_id == user_id))
     return db.scalars(page).all(), total or 0
+
+
+def list_of_venue(
+    db: Session, venue_id: UUID, *, past: bool, limit: int, offset: int
+) -> tuple[Sequence[tuple[Booking, str]], int]:
+    """Bookings with their customers' emails, soonest first, or latest first for past ones.
+
+    Holds that ran out are left out, because nobody is coming for them.
+    """
+    has_ended = Slot.ends_at <= func.clock_timestamp()
+    relevant = and_(
+        Resource.venue_id == venue_id,
+        has_ended if past else ~has_ended,
+        or_(is_active(), Booking.status == BookingStatus.CANCELLED),
+    )
+    order = Slot.starts_at.desc() if past else Slot.starts_at
+    page = (
+        select(Booking, User.email)
+        .join(Booking.slot)
+        .join(Slot.resource)
+        .join(User, User.id == Booking.user_id)
+        .where(relevant)
+        .options(
+            contains_eager(Booking.slot).contains_eager(Slot.resource).joinedload(Resource.venue)
+        )
+        .order_by(order, Booking.id)
+        .limit(limit)
+        .offset(offset)
+    )
+    total = db.scalar(
+        select(func.count())
+        .select_from(Booking)
+        .join(Booking.slot)
+        .join(Slot.resource)
+        .where(relevant)
+    )
+    return [(booking, email) for booking, email in db.execute(page)], total or 0

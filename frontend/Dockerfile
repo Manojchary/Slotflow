@@ -15,5 +15,15 @@ CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
 FROM dev AS build
 RUN npm run build
 
+# Browser tests. The version must match @playwright/test in package.json.
+FROM mcr.microsoft.com/playwright:v1.66.1-noble AS e2e
+WORKDIR /srv
+RUN chown pwuser:pwuser /srv
+USER pwuser
+COPY --chown=pwuser:pwuser package.json package-lock.json ./
+RUN npm ci
+COPY --chown=pwuser:pwuser . .
+CMD ["npm", "run", "e2e"]
+
 FROM scratch AS dist
 COPY --from=build /srv/dist /

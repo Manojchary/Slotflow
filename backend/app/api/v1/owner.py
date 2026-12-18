@@ -8,6 +8,7 @@ from fastapi import APIRouter, Query, status
 from app.api.deps import Cache, CurrentActor, DbSession
 from app.api.v1.responses import BAD_INPUT, NOT_FOUND, OWNER_ONLY
 from app.infrastructure.models import Resource, Venue
+from app.schemas.bookings import VenueBookingResponse
 from app.schemas.common import Page, Pagination
 from app.schemas.venues import (
     OpeningHoursUpdate,
@@ -19,7 +20,7 @@ from app.schemas.venues import (
     VenueCreate,
     VenueUpdate,
 )
-from app.services import schedule_service, venue_service
+from app.services import booking_service, schedule_service, venue_service
 
 router = APIRouter(tags=["owner"], responses={**BAD_INPUT, **OWNER_ONLY})
 
@@ -48,6 +49,26 @@ def get_managed_venue(
 ) -> OwnerVenueWithResources:
     venue, resources = venue_service.get_managed_venue(db, actor, venue_id)
     return OwnerVenueWithResources.model_validate({"venue": venue, "resources": resources})
+
+
+class VenueBookingFilter(Pagination):
+    past: bool = False
+
+
+@router.get("/owner/venues/{venue_id}/bookings", responses=NOT_FOUND)
+def list_venue_bookings(
+    venue_id: UUID,
+    db: DbSession,
+    actor: CurrentActor,
+    page: Annotated[VenueBookingFilter, Query()],
+) -> Page[VenueBookingResponse]:
+    """Current and future bookings, soonest first. With `past`, earlier ones, latest first."""
+    bookings, total = booking_service.list_venue_bookings(
+        db, actor, venue_id, past=page.past, limit=page.limit, offset=page.offset
+    )
+    return Page(
+        items=[VenueBookingResponse.model_validate(booking) for booking in bookings], total=total
+    )
 
 
 @router.put("/owner/venues/{venue_id}", response_model=OwnerVenueResponse, responses=NOT_FOUND)

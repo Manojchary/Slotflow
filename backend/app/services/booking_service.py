@@ -4,7 +4,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from uuid import UUID
 
@@ -28,6 +28,7 @@ from app.infrastructure.celery_app import ExpiryQueue
 from app.infrastructure.database import violated_constraint
 from app.infrastructure.models import Booking, IdempotencyRecord, IdempotencyStatus, SlotStatus
 from app.repositories import booking_repository, idempotency_repository, slot_repository
+from app.services import venue_service
 
 logger = logging.getLogger(__name__)
 
@@ -157,6 +158,27 @@ def list_own_bookings(
     bookings, total = booking_repository.list_of_user(db, actor.id, limit=limit, offset=offset)
     now = slot_repository.database_now(db)
     return [_describe(booking, _status_at(booking, now)) for booking in bookings], total
+
+
+@dataclass(frozen=True, slots=True)
+class VenueBooking(BookingDetails):
+    customer_email: str
+
+
+def list_venue_bookings(
+    db: Session, actor: Actor, venue_id: UUID, *, past: bool, limit: int, offset: int
+) -> tuple[list[VenueBooking], int]:
+    """For the venue's owner and administrators."""
+    venue_service.get_managed_venue(db, actor, venue_id)
+    rows, total = booking_repository.list_of_venue(
+        db, venue_id, past=past, limit=limit, offset=offset
+    )
+    now = slot_repository.database_now(db)
+    bookings = [
+        VenueBooking(**asdict(_describe(booking, _status_at(booking, now))), customer_email=email)
+        for booking, email in rows
+    ]
+    return bookings, total
 
 
 def get_booking(db: Session, actor: Actor, booking_id: UUID) -> BookingDetails:

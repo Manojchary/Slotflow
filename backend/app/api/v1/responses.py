@@ -18,6 +18,7 @@ UNAVAILABLE: Responses = {503: _error("Payments are not set up, or the provider 
 BAD_SIGNATURE: Responses = {401: _error("Signature not valid")}
 CSRF: Responses = {403: _error("CSRF header missing")}
 NOT_LOGGED_IN: Responses = {401: _error("Not logged in")}
+ADMIN_ONLY: Responses = {**NOT_LOGGED_IN, 403: _error("Not an administrator")}
 OWNER_ONLY: Responses = {
     **NOT_LOGGED_IN,
     403: _error("Not the owner of this venue, or the CSRF header is missing"),

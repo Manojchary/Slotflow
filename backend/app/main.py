@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from httpx import BaseTransport
 
 from app.api.deps import require_csrf_header
-from app.api.v1 import auth, bookings, health, owner, payments, venues
+from app.api.v1 import admin, auth, bookings, health, owner, payments, venues
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
@@ -52,7 +52,7 @@ def create_app(
     # Razorpay calls this one. It checks a signature instead of the CSRF header.
     api_v1.include_router(payments.router)
     # Every router that browsers use needs the CSRF check.
-    for router in (auth.router, venues.router, owner.router, bookings.router):
+    for router in (auth.router, venues.router, owner.router, bookings.router, admin.router):
         api_v1.include_router(router, dependencies=[Depends(require_csrf_header)])
     app.include_router(api_v1)
     return app

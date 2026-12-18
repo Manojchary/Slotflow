@@ -46,7 +46,10 @@ export function Pager({ page, total }: { page: number; total: number }) {
     return null
   }
   const show = (next: number) => {
-    setParams({ page: String(next) })
+    setParams((params) => {
+      params.set('page', String(next))
+      return params
+    })
   }
   return (
     <nav className="pager" aria-label="Pages">

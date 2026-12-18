@@ -1,0 +1,78 @@
+# Browser tests against the whole application. Separate from development, and nothing is kept.
+# Run: docker compose -f docker-compose.e2e.yml run --build --rm playwright
+name: slotflow-e2e
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: slotflow
+      POSTGRES_PASSWORD: e2e-only
+      POSTGRES_DB: slotflow
+    tmpfs: /var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U slotflow -d slotflow"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:8.8-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build:
+      context: ./backend
+      target: dev
+    command: sh -c "alembic upgrade head && uvicorn tests.e2e_app:app --host 0.0.0.0 --port 8000"
+    environment:
+      APP_ENV: local
+      JWT_SECRET: e2e-only-signing-key-0123456789abcdef
+      DATABASE_URL: postgresql+psycopg://slotflow:e2e-only@db:5432/slotflow
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/api/v1/health/ready", timeout=4)
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  frontend:
+    build:
+      context: ./frontend
+      target: build
+    command: npm run preview
+    environment:
+      API_PROXY_TARGET: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  playwright:
+    build:
+      context: ./frontend
+      target: e2e
+    # Browsers treat localhost as a secure address, as the deployed site will be.
+    network_mode: service:frontend
+    init: true
+    shm_size: 1gb
+    depends_on:
+      frontend:
+        condition: service_healthy

@@ -8,6 +8,7 @@ import { formText, StatusField, Submit, TextField } from '../components/forms'
 import { QueryState } from '../components/QueryState'
 import { formatPrice } from '../format'
 import { ResourceForm } from './ResourceForm'
+import { VenueBookings } from './VenueBookings'
 
 export function OwnerVenuePage() {
   const { venueId = '' } = useParams()
@@ -47,6 +48,7 @@ export function OwnerVenuePage() {
                 </ul>
               )}
             </section>
+            <VenueBookings venueId={venue.id} />
             <NewResource venueId={venue.id} />
             <EditVenue venue={venue} />
           </>

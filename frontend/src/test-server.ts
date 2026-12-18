@@ -3,9 +3,10 @@ import { vi } from 'vitest'
 import type { User } from './api/types'
 
 type Answer = { status: number; body?: unknown }
-type Handler = Answer | ((body: unknown) => Answer)
+type Handler = Answer | ((body: unknown, headers: Record<string, string>) => Answer)
 
 export const owner: User = { id: 'u1', email: 'owner@example.com', role: 'owner' }
+export const admin: User = { id: 'u3', email: 'admin@example.com', role: 'admin' }
 export const customer: User = { id: 'u2', email: 'customer@example.com', role: 'customer' }
 
 export function failure(status: number, code: string, message: string, fields?: unknown): Answer {
@@ -32,7 +33,7 @@ export function serve(user: User | null, handlers: Record<string, Handler>): str
       return Promise.reject(new TypeError(`No answer prepared for ${request}`))
     }
     const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : undefined
-    const answer = typeof handler === 'function' ? handler(body) : handler
+    const answer = typeof handler === 'function' ? handler(body, init.headers as Record<string, string>) : handler
     return Promise.resolve(
       new Response(answer.status === 204 ? null : JSON.stringify(answer.body), {
         status: answer.status,

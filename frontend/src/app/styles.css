@@ -5,6 +5,7 @@
   --color-surface: #ffffff;
   --color-accent: #1f5fbf;
   --color-danger: #b3261e;
+  --color-selected: #eaf1fb;
 
   color: var(--color-text);
   background: var(--color-surface);
@@ -70,6 +71,11 @@ button.secondary,
   color: var(--color-accent);
 }
 
+button.danger {
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+}
+
 button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
@@ -97,6 +103,10 @@ button:disabled {
   color: inherit;
   font-weight: 600;
   text-decoration: none;
+}
+
+main:focus {
+  outline: none;
 }
 
 .page {
@@ -209,16 +219,114 @@ button:disabled {
 }
 
 .slots {
+  border: 0;
   display: grid;
   gap: 0.5rem;
-  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
-  list-style: none;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  margin: 0;
   padding: 0;
 }
 
-.slots li {
-  border: 1px solid var(--color-border);
+.slots legend {
+  font-weight: 600;
+  padding: 0 0 0.5rem;
+}
+
+.slots label {
+  align-items: center;
+  border: 1px solid var(--color-muted);
   border-radius: 0.375rem;
-  padding: 0.625rem;
-  text-align: center;
+  cursor: pointer;
+  display: flex;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.slots label:has(:checked) {
+  background: var(--color-selected);
+  border-color: var(--color-accent);
+  font-weight: 600;
+}
+
+.slots input {
+  accent-color: var(--color-accent);
+  margin: 0;
+  min-height: 0;
+}
+
+dl {
+  margin: 0 0 1rem;
+}
+
+dt {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+dd {
+  margin: 0 0 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.view-links {
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+  margin-bottom: 1rem;
+}
+
+.view-links a {
+  border-bottom: 3px solid transparent;
+  padding: 0.625rem 0;
+  text-decoration: none;
+}
+
+.view-links [aria-current] {
+  border-color: var(--color-accent);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.search {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.search .field {
+  margin: 0;
+}
+
+.table-frame {
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  margin-bottom: 1rem;
+  overflow-x: auto;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+th,
+td {
+  padding: 0.625rem 0.75rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+td {
+  border-top: 1px solid var(--color-border);
+  min-width: 7rem;
 }

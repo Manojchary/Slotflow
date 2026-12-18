@@ -87,22 +87,20 @@ export function OpeningHoursForm({ resource }: { resource: OwnerResourceDetail }
                 <button
                   type="button"
                   className="secondary"
-                  aria-label={`Remove ${name} hours`}
                   onClick={() => change(rows.filter((other) => other.key !== row.key))}
                 >
-                  Remove
+                  Remove {name} hours
                 </button>
               </div>
             ))}
             <button
               type="button"
               className="secondary"
-              aria-label={`Add ${name} hours`}
               onClick={() =>
                 change([...rows, toRow({ weekday, opens_at: '09:00', closes_at: '17:00' })])
               }
             >
-              Add hours
+              Add {name} hours
             </button>
           </fieldset>
         )
