@@ -89,6 +89,14 @@ def test_second_read_comes_from_the_cache(
     assert read(client, slot, days=2) == [str(slot.id)]
 
 
+def test_the_cache_can_be_turned_off(redis_settings: Settings, redis: Redis, slot: Slot) -> None:
+    uncached = redis_settings.model_copy(update={"availability_cache_seconds": 0})
+    with TestClient(create_app(uncached)) as client:
+        assert read(client, slot) == [str(slot.id)]
+        assert read(client, slot) == [str(slot.id)]
+    assert redis.keys("availability:*") == []
+
+
 def test_partly_cached_range_is_completed(client: TestClient, redis: Redis, slot: Slot) -> None:
     read(client, slot, days=3)
     redis.delete(key(slot))

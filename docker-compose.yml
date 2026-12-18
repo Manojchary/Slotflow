@@ -84,7 +84,7 @@ services:
 
   worker:
     <<: *background
-    command: celery -A app.worker worker --loglevel INFO --concurrency 2 --without-gossip --without-mingle
+    command: celery --quiet -A app.worker worker --concurrency 2 --without-gossip --without-mingle
     healthcheck:
       test: ["CMD-SHELL", "celery -A app.worker inspect ping --timeout 5 -d celery@$$HOSTNAME"]
       interval: 30s
@@ -96,7 +96,7 @@ services:
     <<: *background
     # A fixed name makes Docker refuse a second copy, because only one scheduler may run.
     container_name: slotflow-scheduler
-    command: celery -A app.worker beat --loglevel INFO --schedule /tmp/celerybeat-schedule --pidfile=
+    command: celery --quiet -A app.worker beat --schedule /tmp/celerybeat-schedule --pidfile=
 
   frontend:
     build:

@@ -3,8 +3,17 @@ from uuid import UUID
 
 from fastapi import APIRouter, Header, Query, status
 
-from app.api.deps import Cache, CurrentActor, DbSession, Payments, Queue
-from app.api.v1.responses import BAD_INPUT, CONFLICT, CSRF, NOT_FOUND, NOT_LOGGED_IN, UNAVAILABLE
+from app.api.deps import Cache, CurrentActor, DbSession, Limiter, Payments, Queue
+from app.api.rate_limits import limit_holds
+from app.api.v1.responses import (
+    BAD_INPUT,
+    CONFLICT,
+    CSRF,
+    NOT_FOUND,
+    NOT_LOGGED_IN,
+    TOO_MANY,
+    UNAVAILABLE,
+)
 from app.infrastructure.models import PaymentAttempt
 from app.schemas.bookings import BookingResponse, HoldCreate
 from app.schemas.common import Page, Pagination
@@ -33,7 +42,7 @@ IdempotencyKey = Annotated[
     "/holds",
     status_code=status.HTTP_201_CREATED,
     response_model=BookingResponse,
-    responses={**NOT_FOUND, **CONFLICT},
+    responses={**NOT_FOUND, **CONFLICT, **TOO_MANY},
 )
 def create_hold(
     payload: HoldCreate,
@@ -42,12 +51,14 @@ def create_hold(
     actor: CurrentActor,
     cache: Cache,
     queue: Queue,
+    limiter: Limiter,
 ) -> BookingDetails:
     """Hold a slot for 5 minutes, or until it starts if that is sooner.
 
     Repeating a request with the same key and slot returns the original answer, whether it was a
     hold or a 409. Using the key for another slot returns 409.
     """
+    limit_holds(limiter, actor.id)
     return booking_service.create_hold(
         db, actor, cache, queue, slot_id=payload.slot_id, idempotency_key=idempotency_key
     )

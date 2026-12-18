@@ -6,6 +6,7 @@ from uuid import UUID
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
+from pydantic import SecretStr
 
 from app.core.config import Settings
 
@@ -56,9 +57,18 @@ def create_access_token(user_id: UUID, settings: Settings) -> str:
 
 def read_access_token(token: str, settings: Settings) -> UUID:
     try:
+        return _read_token(token, settings.jwt_secret)
+    except InvalidTokenError:
+        if settings.jwt_previous_secret is None:
+            raise
+        return _read_token(token, settings.jwt_previous_secret)
+
+
+def _read_token(token: str, key: SecretStr) -> UUID:
+    try:
         claims = jwt.decode(
             token,
-            settings.jwt_secret.get_secret_value(),
+            key.get_secret_value(),
             algorithms=[ALGORITHM],
             issuer=ISSUER,
             audience=AUDIENCE,

@@ -6,11 +6,14 @@ from uuid import UUID
 from celery import Celery
 
 from app.core.config import RedisSettings
+from app.core.logging import log_context
 from app.infrastructure.redis import RedisGuard
 
 EXPIRE_HOLD = "slotflow.expire_hold"
 SWEEP_HOLDS = "slotflow.sweep_overdue_holds"
+CLEAN_UP = "slotflow.clean_up"
 SWEEP_INTERVAL = timedelta(seconds=60)
+CLEAN_UP_INTERVAL = timedelta(hours=1)
 
 
 def build_celery(settings: RedisSettings) -> Celery:
@@ -40,7 +43,12 @@ def build_celery(settings: RedisSettings) -> Celery:
                 "schedule": SWEEP_INTERVAL,
                 # While no worker runs, old sweeps disappear instead of piling up.
                 "options": {"expires": SWEEP_INTERVAL.total_seconds()},
-            }
+            },
+            "clean-up": {
+                "task": CLEAN_UP,
+                "schedule": CLEAN_UP_INTERVAL,
+                "options": {"expires": CLEAN_UP_INTERVAL.total_seconds()},
+            },
         },
     )
     return celery
@@ -57,10 +65,12 @@ class ExpiryQueue:
         """Call this only after the hold is committed."""
         # One second of margin, because the worker's clock may run ahead of the database's.
         moment = expires_at + timedelta(seconds=1)
+        # The worker logs the same request id, so that one search finds both.
+        headers = {"request_id": (log_context.get() or {}).get("request_id")}
         self._guard.run(
             "queue hold expiry",
             lambda: self._celery.send_task(
-                EXPIRE_HOLD, args=[str(booking_id)], eta=moment, retry=False
+                EXPIRE_HOLD, args=[str(booking_id)], eta=moment, retry=False, headers=headers
             ),
         )
 

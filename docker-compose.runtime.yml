@@ -1,0 +1,112 @@
+# The deployable image, run the way AWS will run it: no development tools, not root, and a
+# read-only file system. Used by scripts/check-runtime.sh and scripts/load-test.sh. The database
+# is separate from development and is deleted afterwards.
+name: slotflow-runtime
+
+x-app: &app
+  image: ${API_IMAGE:-slotflow-api:runtime}
+  build:
+    context: ./backend
+    target: runtime
+  read_only: true
+  tmpfs: /tmp
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  environment: &environment
+    DATABASE_URL: postgresql+psycopg://slotflow:runtime-only@db:5432/slotflow
+    REDIS_URL: redis://redis:6379/0
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+x-api-environment: &api-environment
+  <<: *environment
+  JWT_SECRET: runtime-check-signing-key-0123456789abcdef
+  AVAILABILITY_CACHE_SECONDS: ${AVAILABILITY_CACHE_SECONDS:-20}
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: slotflow
+      POSTGRES_PASSWORD: runtime-only
+      POSTGRES_DB: slotflow
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U slotflow -d slotflow"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:8.8-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # The four commands that the image is made for.
+  migrate:
+    <<: *app
+    command: alembic upgrade head
+
+  api:
+    <<: *app
+    environment: *api-environment
+    # The size of a small Fargate task. It also makes measurements comparable between computers.
+    cpus: 1
+    mem_limit: 1g
+    stop_grace_period: 30s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    <<: *app
+    command: celery --quiet -A app.worker worker --concurrency 2 --without-gossip --without-mingle
+    healthcheck:
+      disable: true
+    stop_grace_period: 30s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  scheduler:
+    <<: *app
+    command: celery --quiet -A app.worker beat --schedule /tmp/celerybeat-schedule --pidfile=
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # Fills the database and writes addresses and login tokens for k6. Never part of a deployment.
+  seed:
+    profiles: [tools]
+    build:
+      context: ./backend
+      target: dev
+    user: root
+    command: python -m tests.load.seed /data/seed.json
+    environment: *api-environment
+    volumes:
+      - load_data:/data
+
+  k6:
+    profiles: [tools]
+    image: grafana/k6:2.4.0
+    user: root
+    volumes:
+      - ./backend/tests/load:/scripts:ro
+      - load_data:/data
+
+volumes:
+  load_data:

@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import jwt
 import pytest
+from pydantic import SecretStr
 
 from app.core import security
 from tests.settings import TEST_JWT_SECRET, make_settings
@@ -71,6 +72,19 @@ def test_the_helper_builds_tokens_that_are_valid_until_changed() -> None:
 def test_rejects_invalid_tokens(token: str) -> None:
     with pytest.raises(security.InvalidTokenError):
         security.read_access_token(token, make_settings())
+
+
+def test_the_previous_key_keeps_working_while_keys_are_changed() -> None:
+    old = "previous-signing-key-0123456789abcdef"
+    user_id = uuid4()
+    token = security.create_access_token(user_id, make_settings(jwt_secret=SecretStr(old)))
+    changing = make_settings(jwt_previous_secret=SecretStr(old))
+    assert security.read_access_token(token, changing) == user_id
+    with pytest.raises(security.InvalidTokenError):
+        security.read_access_token(token, make_settings())
+    # New tokens always use the new key.
+    new = security.create_access_token(user_id, changing)
+    assert security.read_access_token(new, make_settings()) == user_id
 
 
 def test_rejects_an_unsigned_token() -> None:

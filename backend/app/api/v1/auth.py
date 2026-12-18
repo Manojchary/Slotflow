@@ -1,9 +1,10 @@
 from typing import Any
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Request, Response, status
 
-from app.api.deps import ACCESS_COOKIE, AppSettings, CurrentUser, DbSession
-from app.api.v1.responses import NOT_LOGGED_IN
+from app.api.deps import ACCESS_COOKIE, AppSettings, CurrentUser, DbSession, Limiter
+from app.api.rate_limits import LOGIN_FOR_ACCOUNT, limit_login, limit_registration
+from app.api.v1.responses import NOT_LOGGED_IN, TOO_MANY
 from app.core.config import Settings
 from app.core.errors import ErrorResponse
 from app.core.security import create_access_token
@@ -17,6 +18,7 @@ INPUT_ERRORS: dict[int | str, dict[str, Any]] = {
     400: {"model": ErrorResponse, "description": "Malformed request"},
     403: {"model": ErrorResponse, "description": "CSRF header missing"},
     422: {"model": ErrorResponse, "description": "Value not valid"},
+    **TOO_MANY,
 }
 
 
@@ -39,8 +41,9 @@ def _cookie_options(settings: Settings) -> dict[str, Any]:
         409: {"model": ErrorResponse, "description": "Email already registered"},
     },
 )
-def register(payload: RegisterRequest, db: DbSession) -> User:
+def register(payload: RegisterRequest, request: Request, db: DbSession, limiter: Limiter) -> User:
     """Create a customer account. This does not log the customer in."""
+    limit_registration(limiter, request)
     return auth_service.register_customer(
         db, email=payload.email, password=payload.password.get_secret_value()
     )
@@ -54,11 +57,20 @@ def register(payload: RegisterRequest, db: DbSession) -> User:
         401: {"model": ErrorResponse, "description": "Wrong email or password"},
     },
 )
-def login(payload: LoginRequest, response: Response, db: DbSession, settings: AppSettings) -> User:
+def login(
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    db: DbSession,
+    settings: AppSettings,
+    limiter: Limiter,
+) -> User:
     """Log in. The access token is set as an HttpOnly cookie and is not in the body."""
+    account = limit_login(limiter, request, payload.email)
     user = auth_service.authenticate(
         db, email=payload.email, password=payload.password.get_secret_value()
     )
+    limiter.reset(LOGIN_FOR_ACCOUNT, account)
     response.set_cookie(
         ACCESS_COOKIE,
         create_access_token(user.id, settings),

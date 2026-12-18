@@ -26,15 +26,23 @@ class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
-def build_engine(settings: DatabaseSettings) -> Engine:
+def build_engine(settings: DatabaseSettings, *, limit_statements: bool = True) -> Engine:
+    """Migrations turn the statement limit off, because a large table can take minutes."""
+    statement_timeout = settings.db_statement_timeout_ms if limit_statements else 0
     return create_engine(
         settings.database_url.get_secret_value(),
         pool_size=settings.db_pool_size,
         max_overflow=settings.db_max_overflow,
         pool_pre_ping=True,
+        # Error messages would otherwise include emails and password hashes.
+        hide_parameters=True,
         connect_args={
             "connect_timeout": settings.db_connect_timeout_seconds,
-            "options": "-c timezone=UTC",
+            "options": (
+                "-c timezone=UTC -c idle_in_transaction_session_timeout=30000"
+                f" -c lock_timeout={settings.db_lock_timeout_ms}"
+                f" -c statement_timeout={statement_timeout}"
+            ),
         },
     )
 

@@ -22,6 +22,9 @@ class DatabaseSettings(BaseSettings):
     db_pool_size: int = Field(default=5, ge=1)
     db_max_overflow: int = Field(default=5, ge=0)
     db_connect_timeout_seconds: int = Field(default=3, ge=1)
+    # PostgreSQL gives up after this long, so that one stuck query cannot block everyone.
+    db_lock_timeout_ms: int = Field(default=5_000, ge=1)
+    db_statement_timeout_ms: int = Field(default=15_000, ge=1)
 
     @field_validator("database_url")
     @classmethod
@@ -41,7 +44,8 @@ class RedisSettings(BaseSettings):
     redis_url: SecretStr
     # Redis is optional, so give up on it quickly.
     redis_timeout_seconds: float = Field(default=0.5, gt=0, le=5)
-    availability_cache_seconds: int = Field(default=20, ge=1, le=60)
+    # Zero turns the cache off.
+    availability_cache_seconds: int = Field(default=20, ge=0, le=60)
 
     @field_validator("redis_url")
     @classmethod
@@ -54,14 +58,17 @@ class RedisSettings(BaseSettings):
 class WorkerSettings(DatabaseSettings, RedisSettings):
     """What the worker and scheduler need. They never see the signing key either."""
 
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
 
 class Settings(WorkerSettings):
     """API settings. Required values have no default, so the API refuses to start without them."""
 
     app_env: Literal["local", "test", "deployed"] = "local"
-    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
     jwt_secret: SecretStr = Field(min_length=32)
+    # Set this to the old key while changing `jwt_secret`, so that nobody is logged out.
+    jwt_previous_secret: SecretStr | None = Field(default=None, min_length=32)
     access_token_minutes: int = Field(default=60, ge=5, le=240)
 
     # Payments stay off until these are set. An empty value counts as not set.
@@ -70,7 +77,11 @@ class Settings(WorkerSettings):
     razorpay_webhook_secret: SecretStr | None = None
 
     @field_validator(
-        "razorpay_key_id", "razorpay_key_secret", "razorpay_webhook_secret", mode="before"
+        "jwt_previous_secret",
+        "razorpay_key_id",
+        "razorpay_key_secret",
+        "razorpay_webhook_secret",
+        mode="before",
     )
     @classmethod
     def treat_empty_as_unset(cls, value: object) -> object:
@@ -93,8 +104,9 @@ class Settings(WorkerSettings):
 
     @model_validator(mode="after")
     def reject_placeholder_secret_when_deployed(self) -> Self:
-        if self.app_env == "deployed" and LOCAL_ONLY_MARKER in self.jwt_secret.get_secret_value():
-            raise ValueError("JWT_SECRET is still the local placeholder")
+        for key in (self.jwt_secret, self.jwt_previous_secret):
+            if self.app_env == "deployed" and key and LOCAL_ONLY_MARKER in key.get_secret_value():
+                raise ValueError("JWT_SECRET is still the local placeholder")
         return self
 
     @property

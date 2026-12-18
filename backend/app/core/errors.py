@@ -7,6 +7,8 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException
 
 from app.domain.errors import (
@@ -16,6 +18,7 @@ from app.domain.errors import (
     InvalidInputError,
     NotFoundError,
     PermissionDeniedError,
+    RateLimitedError,
     ServiceUnavailableError,
 )
 
@@ -27,10 +30,11 @@ STATUS_BY_ERROR: dict[type[DomainError], int] = {
     NotFoundError: 404,
     ConflictError: 409,
     InvalidInputError: 422,
+    RateLimitedError: 429,
     ServiceUnavailableError: 503,
 }
 
-CODE_BY_STATUS = {404: "not_found", 405: "method_not_allowed"}
+CODE_BY_STATUS = {404: "not_found", 405: "method_not_allowed", 413: "request_too_large"}
 
 
 class FieldProblem(BaseModel):
@@ -78,7 +82,10 @@ async def handle_invalid_request(_: Request, exc: RequestValidationError) -> JSO
 
 
 async def handle_domain_error(_: Request, exc: DomainError) -> JSONResponse:
-    return error_response(STATUS_BY_ERROR[type(exc)], exc.code, exc.message)
+    response = error_response(STATUS_BY_ERROR[type(exc)], exc.code, exc.message)
+    if isinstance(exc, RateLimitedError):
+        response.headers["Retry-After"] = str(exc.retry_after_seconds)
+    return response
 
 
 async def handle_http_error(_: Request, exc: HTTPException) -> JSONResponse:
@@ -89,18 +96,18 @@ async def handle_http_error(_: Request, exc: HTTPException) -> JSONResponse:
     return response
 
 
-async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
-    logger.error(
-        "Unhandled error on %s %s",
-        request.method,
-        request.url.path,
-        exc_info=exc,
+async def handle_database_outage(_: Request, exc: Exception) -> JSONResponse:
+    """Lost connections, timeouts and deadlocks. Trying again can help."""
+    logger.error("The database did not finish the work", exc_info=exc)
+    return error_response(
+        503, "temporarily_unavailable", "SlotFlow is busy right now. Please try again."
     )
-    return error_response(500, "internal_error", "Something went wrong. Please try again.")
 
 
 def register_error_handlers(app: FastAPI) -> None:
+    """Anything else that goes wrong is handled by the request middleware."""
     app.exception_handler(RequestValidationError)(handle_invalid_request)
     app.exception_handler(DomainError)(handle_domain_error)
     app.exception_handler(HTTPException)(handle_http_error)
-    app.exception_handler(Exception)(handle_unexpected_error)
+    for error in (OperationalError, InterfaceError, PoolTimeoutError):
+        app.exception_handler(error)(handle_database_outage)

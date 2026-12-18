@@ -40,6 +40,8 @@ class AvailabilityCache:
 
     def get(self, resource_id: UUID, days: Sequence[date]) -> dict[date, list[FreeSlot]]:
         """Return the days that are cached. An empty list means a day without free slots."""
+        if self._ttl == 0:
+            return {}
         keys = [_key(resource_id, day) for day in days]
         values = self._guard.run(
             "read availability", lambda: cast(list[bytes | None], self._redis.mget(keys))
@@ -54,6 +56,9 @@ class AvailabilityCache:
         return found
 
     def put(self, resource_id: UUID, slots_by_day: Mapping[date, list[FreeSlot]]) -> None:
+        if self._ttl == 0:
+            return
+
         def store() -> None:
             with self._redis.pipeline(transaction=False) as pipeline:
                 for day, slots in slots_by_day.items():

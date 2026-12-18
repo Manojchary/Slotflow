@@ -1,8 +1,9 @@
 """Idempotency records. The calling service owns the transaction."""
 
+from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -34,3 +35,21 @@ def claim(
         )
     ).one()
     return winner, False
+
+
+def delete_older_than(db: Session, age: timedelta, *, limit: int) -> int:
+    """Delete some old records and return how many."""
+    old = (
+        select(IdempotencyRecord.id)
+        .where(IdempotencyRecord.created_at < func.now() - age)
+        .order_by(IdempotencyRecord.created_at)
+        .limit(limit)
+        .with_for_update(skip_locked=True)
+    )
+    deleted = db.scalars(
+        delete(IdempotencyRecord)
+        .where(IdempotencyRecord.id.in_(old))
+        .returning(IdempotencyRecord.id)
+        .execution_options(synchronize_session=False)
+    )
+    return len(deleted.all())

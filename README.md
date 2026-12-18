@@ -36,7 +36,7 @@ The application is a modular monolith: one backend codebase, with the API and th
 - [x] Caching and hold expiry
 - [x] Razorpay test payments
 - [x] Complete frontend
-- [ ] Testing and hardening
+- [x] Testing and hardening
 - [ ] AWS infrastructure and deployment
 - [ ] CI/CD and monitoring
 
@@ -176,6 +176,62 @@ Payment tests use a stand-in for Razorpay, so they need no keys and no network.
 
 The worker and scheduler do not reload code by themselves. After changing it, run `docker compose restart worker scheduler`. To see what they do, run `docker compose logs -f worker scheduler`.
 
+## Operations
+
+| Topic | Behaviour |
+|---|---|
+| Logs | One JSON object per line. Every answer has an `X-Request-ID` header. Search the logs for that value to see the request and the background work it caused. |
+| Limits | Per 5 minutes: 10 logins for one account from one address, 100 logins from one address, 20 holds per customer. Per hour: 30 registrations from one address. Beyond that the API answers 429 with `Retry-After`. |
+| Database timeouts | 5 seconds for a lock and 15 for a query, then a 503 that is safe to try again |
+| Request size | At most 256 KB |
+| Old data | Idempotency records are deleted after 7 days |
+| Shutdown | On `SIGTERM`, running requests get 20 seconds to finish, and the worker finishes its current tasks |
+| Changing the signing key | Set `JWT_PREVIOUS_SECRET` to the old key for an hour, so that nobody is logged out |
+| Behind a load balancer | Set `FORWARDED_ALLOW_IPS` to its network. Otherwise all customers share one limit. |
+
+### The deployable image
+
+`docker build --target runtime backend` builds one image for four commands:
+
+| Process | Command |
+|---|---|
+| API | the default |
+| Worker | `celery --quiet -A app.worker worker` |
+| Scheduler, exactly one | `celery --quiet -A app.worker beat --schedule /tmp/celerybeat-schedule --pidfile=` |
+| Migrations | `alembic upgrade head` |
+
+It does not run as root, works with a read-only file system, contains no package installer, and refuses the example signing key. `docker-compose.runtime.yml` runs it that way, with its own database. Needs Bash (Git Bash on Windows):
+
+```
+scripts/check-runtime.sh
+```
+
+This also sends 100 simultaneous requests for one slot over HTTP, five times, and stops the API while a request is running.
+
+## Performance
+
+`scripts/load-test.sh` measures reading free times. Results of 2026-12-18 from one laptop (Intel Core i7-14650HX, Docker Desktop), with one API process limited to 1 CPU, 200 resources, 97,600 slots and 29,606 bookings. Each number is the range over three runs of 40 seconds. No request failed.
+
+| | Without cache | With cache |
+|---|---|---|
+| **100 requests per second** | | |
+| p50 | 6.8 to 7.1 ms | 6.9 to 7.1 ms |
+| p95 | 13 to 316 ms | 13 to 387 ms |
+| p99 | 215 to 504 ms | 204 to 473 ms |
+| **50 users without pauses** | | |
+| Requests per second | 114 to 119 | 113 to 115 |
+| p50 | 411 to 419 ms | 421 to 427 ms |
+| p95 | 485 to 585 ms | 506 to 541 ms |
+| p99 | 641 to 736 ms | 665 to 716 ms |
+
+The cache made no measurable difference in this test, because the processor time of the API was the limit and the database queries are cheap. 100 requests per second is already close to what one process can do, which explains the slow p99. More API processes are the way to serve more people. This says nothing yet about AWS.
+
+## Known limits
+
+- No payment has been made with real Razorpay test keys yet. All payment tests use a stand-in.
+- Refunds are manual.
+- Debian has not fixed some high-severity problems in system tools of the base image, such as `mount` and `ncurses`. The app does not use them. GitHub Actions fails when a high or critical problem with an available fix appears.
+
 ## Checks
 
 Run these while the services are up. The integration tests recreate their own `slotflow_test` databases and leave development data alone.
@@ -228,3 +284,4 @@ Afterwards, rebuild with `docker compose up --build -d -V`. The `-V` option refr
 | `backend/tests` | Unit and integration tests |
 | `frontend/src` | React application |
 | `frontend/e2e` | Browser tests |
+| `scripts` | Check of the deployable image, and load test |

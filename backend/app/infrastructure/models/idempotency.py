@@ -35,4 +35,6 @@ class IdempotencyRecord(Base):
         enum_column(IdempotencyStatus, "status"), server_default=IdempotencyStatus.PENDING.value
     )
     response_body: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )

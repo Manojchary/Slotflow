@@ -17,7 +17,6 @@ from app.services import payment_service
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/payments", tags=["payments"])
 
-MAX_BODY_BYTES = 256 * 1024
 # Razorpay sends both for one payment. Whichever arrives first has the effect.
 CAPTURED_EVENTS = {"payment.captured", "order.paid"}
 
@@ -36,19 +35,15 @@ async def verified_event(
     event_id: Annotated[str, Header(alias="X-Razorpay-Event-Id", min_length=1, max_length=255)],
 ) -> VerifiedEvent:
     """Check the signature over the exact bytes received, and only then look at the content."""
-    body = bytearray()
-    async for chunk in request.stream():
-        body += chunk
-        if len(body) > MAX_BODY_BYTES:
-            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "The request is too large.")
-    if not payments.is_authentic(bytes(body), signature):
+    body = await request.body()
+    if not payments.is_authentic(body, signature):
         logger.warning("Refused a Razorpay webhook with an invalid signature")
         raise AuthenticationError("invalid_signature", "The signature is not valid.")
     try:
-        event = RazorpayEvent.model_validate_json(bytes(body))
+        event = RazorpayEvent.model_validate_json(body)
         payment = None
         if event.event in CAPTURED_EVENTS:
-            payment = RazorpayCapturedEvent.model_validate_json(bytes(body)).to_domain()
+            payment = RazorpayCapturedEvent.model_validate_json(body).to_domain()
     except ValidationError as exc:
         # Pydantic's message would include customer details, so log only the field names.
         fields = [".".join(map(str, problem["loc"])) for problem in exc.errors()]

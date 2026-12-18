@@ -8,10 +8,12 @@ site cannot send that header without a CORS preflight, and this API approves non
 from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import Depends, Header, Request
+from fastapi import Depends, Header, Request, Security
+from fastapi.security import APIKeyCookie
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.core.logging import add_to_log_context
 from app.core.security import InvalidTokenError, read_access_token
 from app.domain.access import ensure_role
 from app.domain.errors import AuthenticationError, PermissionDeniedError
@@ -20,12 +22,20 @@ from app.infrastructure.availability_cache import AvailabilityCache
 from app.infrastructure.celery_app import ExpiryQueue
 from app.infrastructure.database import get_db
 from app.infrastructure.models import User
+from app.infrastructure.rate_limiter import RateLimiter
 from app.infrastructure.razorpay import RazorpayGateway
 from app.services import auth_service
 
 ACCESS_COOKIE = "slotflow_access"
 CSRF_HEADER = "X-SlotFlow-Request"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+access_cookie = APIKeyCookie(
+    name=ACCESS_COOKIE,
+    scheme_name="Login cookie",
+    description="Set by `POST /api/v1/auth/login`.",
+    auto_error=False,
+)
 
 DbSession = Annotated[Session, Depends(get_db)]
 
@@ -53,6 +63,12 @@ def get_payment_gateway(request: Request) -> RazorpayGateway:
     return gateway
 
 
+def get_rate_limiter(request: Request) -> RateLimiter:
+    limiter: RateLimiter = request.app.state.rate_limiter
+    return limiter
+
+
+Limiter = Annotated[RateLimiter, Depends(get_rate_limiter)]
 Payments = Annotated[RazorpayGateway, Depends(get_payment_gateway)]
 Cache = Annotated[AvailabilityCache, Depends(get_availability_cache)]
 Queue = Annotated[ExpiryQueue, Depends(get_expiry_queue)]
@@ -68,11 +84,14 @@ def require_csrf_header(
         raise PermissionDeniedError("csrf_header_missing", "The request was blocked.")
 
 
-def get_current_user(request: Request, db: DbSession, settings: AppSettings) -> User:
+def get_current_user(
+    token: Annotated[str | None, Security(access_cookie)], db: DbSession, settings: AppSettings
+) -> User:
     try:
-        user_id = read_access_token(request.cookies.get(ACCESS_COOKIE, ""), settings)
+        user_id = read_access_token(token or "", settings)
     except InvalidTokenError:
         raise AuthenticationError("not_authenticated", "Please log in.") from None
+    add_to_log_context(actor_id=user_id)
     return auth_service.get_active_user(db, user_id)
 
 

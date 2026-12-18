@@ -27,7 +27,7 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    engine = build_engine(DatabaseSettings())
+    engine = build_engine(DatabaseSettings(), limit_statements=False)
     try:
         with engine.connect() as connection:
             context.configure(connection=connection, target_metadata=target_metadata)
